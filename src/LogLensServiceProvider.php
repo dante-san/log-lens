@@ -3,6 +3,7 @@
 namespace Laxmidhar\LogLens;
 
 use Illuminate\Support\ServiceProvider;
+use Laxmidhar\LogLens\Services\LogParser;
 
 class LogLensServiceProvider extends ServiceProvider
 {
@@ -12,6 +13,8 @@ class LogLensServiceProvider extends ServiceProvider
             __DIR__ . '/config/loglens.php',
             'loglens'
         );
+
+        $this->app->singleton(LogParser::class, static fn () => new LogParser());
     }
 
     public function boot()

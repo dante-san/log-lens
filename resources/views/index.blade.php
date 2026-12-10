@@ -113,10 +113,18 @@
                 <div class="search-box">
                     <label for="logFile" class="label-proper">
                         <i data-lucide="search"></i>
-                        <span>Search
-                            More</span>
+                        <span>Search</span>
                     </label>
-                    <input type="text" id="searchInput" placeholder="Type..." onkeyup="filterLogs()">
+                    <input type="text" id="searchInput" placeholder="Type..." value="{{ $filters['search'] ?? '' }}"
+                        onkeyup="filterLogs()">
+                </div>
+
+                <div class="search-box" style="max-width: 220px;">
+                    <label for="dateFilter" class="label-proper">
+                        <i data-lucide="calendar-days"></i>
+                        <span>Date</span>
+                    </label>
+                    <input type="date" id="dateFilter" value="{{ $filters['date'] ?? '' }}">
                 </div>
             </div>
 
@@ -134,6 +142,12 @@
                     <div class="actions">
                         <button onclick="location.reload()" class="btn btn-primary">
                             <i data-lucide="refresh-cw"></i> Refresh
+                        </button>
+                        <button type="button" onclick="applyServerFilters()" class="btn btn-primary">
+                            <i data-lucide="funnel"></i> Apply Filters
+                        </button>
+                        <button type="button" onclick="resetServerFilters()" class="btn btn-success">
+                            <i data-lucide="x"></i> Reset
                         </button>
                         <a href="{{ route('loglens.download', ['file' => basename($currentFile)]) }}"
                             class="btn btn-success">
@@ -166,15 +180,22 @@
                 @foreach ($logEntries as $entry)
                     <div class="log-entry {{ strtolower($entry['level']) }}"
                         data-level="{{ strtolower($entry['level']) }}"
-                        data-message="{{ strtolower($entry['message']) }}">
+                        data-message="{{ strtolower($entry['message']) }}"
+                        data-timestamp="{{ $entry['timestamp'] }}"
+                        data-full-message="{{ $entry['message'] }}"
+                        data-context="{{ $entry['context'] }}"
+                        role="button"
+                        tabindex="0"
+                        onclick='openLogModal(this)'
+                        onkeydown="openLogModalOnEnter(event, this)">
                         <div style="margin-bottom: .3rem">
                             <span class="log-level {{ strtolower($entry['level']) }}">{{ $entry['level'] }}</span>
                             <span class="log-timestamp">{{ $entry['timestamp'] }} -
                                 {{ \Carbon\Carbon::parse($entry['timestamp'])->diffForHumans() }}</span>
                         </div>
-                        <div class="log-message">{{ $entry['message'] }}</div>
+                        <div class="log-message">{{ \Illuminate\Support\Str::limit($entry['message'], 220) }}</div>
                         @if (!empty($entry['context']))
-                            <div class="log-context">{{ $entry['context'] }}</div>
+                            <div class="log-context">{{ \Illuminate\Support\Str::limit($entry['context'], 220) }}</div>
                         @endif
                     </div>
                 @endforeach
@@ -184,24 +205,77 @@
                     <div class="empty-message">This log file is empty or doesn't contain any entries yet.</div>
                 </div>
             </div>
-            {{-- @if ($totalPages > 1)
+            @if ($totalPages > 1)
                 <div style="display:flex; justify-content:center; gap:10px; padding:20px; background:#1e1e1e;">
                     @for ($i = 1; $i <= $totalPages; $i++)
-                        <a href="?file={{ basename($currentFile) }}&page={{ $i }}"
+                        <a href="?file={{ urlencode(basename($currentFile)) }}&page={{ $i }}&level={{ urlencode($filters['level'] ?? 'all') }}&search={{ urlencode($filters['search'] ?? '') }}&date={{ urlencode($filters['date'] ?? '') }}"
                             class="btn {{ $i == $currentPage ? 'btn-primary' : '' }}"
                             style="padding: 8px 14px;">{{ $i }}</a>
                     @endfor
                 </div>
-            @endif --}}
+            @endif
         </div>
     </div>
-    <script src="{{ asset('modules/logviewer/js/lucide.min.js') }}"></script>
+    <div id="logModal" class="log-modal hidden" aria-hidden="true">
+        <div class="log-modal-overlay" onclick="closeLogModal()"></div>
+        <div class="log-modal-content" role="dialog" aria-modal="true" aria-labelledby="logModalTitle">
+            <div class="log-modal-header">
+                <h3 id="logModalTitle">Log Entry Details</h3>
+                <button type="button" class="btn btn-danger" onclick="closeLogModal()">
+                    <i data-lucide="x"></i>
+                    <span>Close</span>
+                </button>
+            </div>
+            <div class="log-modal-meta">
+                <span id="modalLevel" class="log-level">INFO</span>
+                <span id="modalTimestamp" class="log-timestamp"></span>
+            </div>
+            <div class="log-modal-section">
+                <h4>Message</h4>
+                <pre id="modalMessage" class="log-modal-block"></pre>
+            </div>
+            <div class="log-modal-section">
+                <h4>Context / Stack Trace</h4>
+                <pre id="modalContext" class="log-modal-block"></pre>
+            </div>
+            <div class="log-modal-actions">
+                <button type="button" class="btn btn-primary" onclick="copyModalLog()">
+                    <i data-lucide="copy"></i>
+                    <span>Copy Log</span>
+                </button>
+            </div>
+        </div>
+    </div>
     <script>
-        let activeFilter = 'all';
+        let activeFilter = '{{ $filters['level'] ?? 'all' }}';
         let autoScroll = false;
 
         function changeLogFile(file) {
-            window.location.href = '{{ route('loglens.index') }}?file=' + encodeURIComponent(file);
+            const params = new URLSearchParams(window.location.search);
+            params.set('file', file);
+            params.set('page', '1');
+            window.location.href = '{{ route('loglens.index') }}?' + params.toString();
+        }
+
+        function applyServerFilters() {
+            const params = new URLSearchParams(window.location.search);
+            const date = document.getElementById('dateFilter').value || '';
+            const search = document.getElementById('searchInput').value || '';
+
+            params.set('file', document.getElementById('logFile').value);
+            params.set('level', activeFilter || 'all');
+            params.set('search', search);
+            params.set('date', date);
+            params.set('page', '1');
+
+            window.location.href = '{{ route('loglens.index') }}?' + params.toString();
+        }
+
+        function resetServerFilters() {
+            const params = new URLSearchParams();
+            params.set('file', document.getElementById('logFile').value);
+            params.set('page', '1');
+            window.location.href = '{{ route('loglens.index') }}?' + params.toString();
         }
 
         function toggleFilter(level) {
@@ -326,7 +400,7 @@
 
         // Update visible count on page load
         document.addEventListener('DOMContentLoaded', function() {
-            filterLogs();
+            toggleFilter(activeFilter || 'all');
         });
 
         document.addEventListener('DOMContentLoaded', function() {
@@ -398,7 +472,7 @@
             entries.forEach(entry => {
                 const level = entry.dataset.level;
                 const message = entry.querySelector('.log-message');
-                const originalText = entry.dataset.originalText || message.textContent;
+                const originalText = entry.dataset.originalText || entry.dataset.fullMessage || message.textContent;
 
                 // Store original text
                 if (!entry.dataset.originalText) {
@@ -410,12 +484,7 @@
 
                 if (levelMatch && searchMatch) {
                     // Highlight search term
-                    if (searchTerm !== '') {
-                        const regex = new RegExp(`(${searchTerm})`, 'gi');
-                        message.innerHTML = originalText.replace(regex, '<mark>$1</mark>');
-                    } else {
-                        message.textContent = originalText;
-                    }
+                    highlightMessage(message, originalText, searchTerm);
 
                     entry.classList.remove('hidden');
                     visibleCount++;
@@ -494,6 +563,109 @@
                     });
             }
         }
+
+        function escapeRegExp(value) {
+            return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
+        function highlightMessage(element, source, term) {
+            element.textContent = '';
+
+            if (!term) {
+                element.textContent = source;
+                return;
+            }
+
+            const regex = new RegExp(`(${escapeRegExp(term)})`, 'ig');
+            let lastIndex = 0;
+            let match = null;
+
+            while ((match = regex.exec(source)) !== null) {
+                if (match.index > lastIndex) {
+                    element.appendChild(document.createTextNode(source.slice(lastIndex, match.index)));
+                }
+
+                const mark = document.createElement('mark');
+                mark.textContent = match[0];
+                element.appendChild(mark);
+                lastIndex = regex.lastIndex;
+            }
+
+            if (lastIndex < source.length) {
+                element.appendChild(document.createTextNode(source.slice(lastIndex)));
+            }
+        }
+
+        function openLogModal(entry) {
+            const modal = document.getElementById('logModal');
+            const level = (entry.dataset.level || 'info').toUpperCase();
+            const timestamp = entry.dataset.timestamp || '';
+            const message = entry.dataset.fullMessage || '';
+            const context = entry.dataset.context || '';
+
+            const levelEl = document.getElementById('modalLevel');
+            levelEl.textContent = level;
+            levelEl.className = 'log-level ' + level.toLowerCase();
+
+            document.getElementById('modalTimestamp').textContent = timestamp;
+            document.getElementById('modalMessage').textContent = message;
+            document.getElementById('modalContext').textContent = context || 'No context available.';
+
+            modal.classList.remove('hidden');
+            modal.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('modal-open');
+            lucide.createIcons();
+        }
+
+        function openLogModalOnEnter(event, entry) {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                openLogModal(entry);
+            }
+        }
+
+        function closeLogModal() {
+            const modal = document.getElementById('logModal');
+            modal.classList.add('hidden');
+            modal.setAttribute('aria-hidden', 'true');
+            document.body.classList.remove('modal-open');
+        }
+
+        async function copyModalLog() {
+            const level = document.getElementById('modalLevel').textContent;
+            const timestamp = document.getElementById('modalTimestamp').textContent;
+            const message = document.getElementById('modalMessage').textContent;
+            const context = document.getElementById('modalContext').textContent;
+
+            const content = `Level: ${level}\nTimestamp: ${timestamp}\nMessage: ${message}\n\nContext:\n${context}`;
+
+            try {
+                await navigator.clipboard.writeText(content);
+                Swal.fire({
+                    title: 'Copied',
+                    text: 'Log entry copied to clipboard',
+                    icon: 'success',
+                    timer: 1400,
+                    showConfirmButton: false,
+                    background: '#1e1e1e',
+                    color: '#e0e0e0'
+                });
+            } catch (error) {
+                Swal.fire({
+                    title: 'Copy failed',
+                    text: 'Clipboard access is not available.',
+                    icon: 'error',
+                    background: '#1e1e1e',
+                    color: '#e0e0e0'
+                });
+            }
+        }
+
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                closeLogModal();
+            }
+        });
     </script>
 </body>
 

@@ -1,0 +1,14 @@
+
+# added for GitHub backup
+node_modules/
+vendor/
+.env
+.env.*
+!.env.example
+*.keystore
+!debug.keystore
+*.jks
+*.p12
+*.log
+.DS_Store
+Thumbs.db

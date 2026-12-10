@@ -40,6 +40,7 @@ return [
     'middleware'   => ['web'],
     'max_entries'  => 500,
     'chunk_size'   => 8192,
+    'upload_max_kb' => 10240,
 ];
 ```
 
@@ -61,6 +62,12 @@ Log files can expose sensitive application data. In production, always restrict 
 
 ```php
 'middleware' => ['web', 'auth'],
+```
+
+You can also use gate/permission middleware, for example:
+
+```php
+'middleware' => ['web', 'auth', 'can:viewLogs'],
 ```
 
 ---

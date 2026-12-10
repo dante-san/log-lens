@@ -5,16 +5,16 @@ namespace Laxmidhar\LogLens\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\LazyCollection;
+use Laxmidhar\LogLens\Services\LogParser;
 
 class LogLensController extends Controller
 {
-    private int $chunkSize;
     private int $maxEntries;
+    private LogParser $parser;
 
-    public function __construct()
+    public function __construct(LogParser $parser)
     {
-        $this->chunkSize  = config('loglens.chunk_size', 8192);
+        $this->parser = $parser;
         $this->maxEntries = config('loglens.max_entries', 500);
     }
 
@@ -48,9 +48,15 @@ class LogLensController extends Controller
             $fileSizes[$file] = $this->formatBytes(File::size($file));
         }
 
-        $page    = (int) $request->get('page', 1);
-        $result  = $this->parseLogFileLazy($currentFile, $page);
-        $stats   = $this->calculateStats($currentFile);
+        $page = max(1, (int) $request->get('page', 1));
+        $filters = [
+            'level' => strtolower((string) $request->get('level', 'all')),
+            'search' => (string) $request->get('search', ''),
+            'date' => (string) $request->get('date', ''),
+        ];
+
+        $result = $this->parser->parse($currentFile, $filters, $page, $this->maxEntries);
+        $stats = $this->parser->stats($currentFile);
 
         return view('loglens::index', [
             'logFiles'    => $logFiles,
@@ -59,8 +65,9 @@ class LogLensController extends Controller
             'logEntries'  => $result['entries'],
             'stats'       => $stats,
             'totalPages'  => $result['total_pages'],
-            'currentPage' => $page,
+            'currentPage' => $result['current_page'],
             'totalEntries' => $result['total'] ?? 0,
+            'filters' => $filters,
         ]);
     }
 
@@ -93,11 +100,16 @@ class LogLensController extends Controller
     public function upload(Request $request)
     {
         $request->validate([
-            'logFile' => 'required|file|mimes:log,txt',
+            'logFile' => 'required|file|mimes:log,txt|max:' . (int) config('loglens.upload_max_kb', 10240),
         ]);
 
-        $file     = $request->file('logFile');
-        $filename = $file->getClientOriginalName();
+        $file = $request->file('logFile');
+        $name = pathinfo((string) $file->getClientOriginalName(), PATHINFO_FILENAME);
+        $extension = strtolower((string) $file->getClientOriginalExtension());
+
+        $safeName = preg_replace('/[^A-Za-z0-9._-]/', '_', $name) ?: 'loglens';
+        $filename = $safeName . '-' . now()->format('YmdHis') . '.' . $extension;
+
         $file->move(storage_path('logs'), $filename);
 
         return response()->json([
@@ -109,72 +121,12 @@ class LogLensController extends Controller
 
     private function getLogFiles(string $path): array
     {
-        $files = File::glob($path . '/*.log');
+        $files = array_merge(
+            File::glob($path . '/*.log'),
+            File::glob($path . '/*.txt')
+        );
         usort($files, fn($a, $b) => File::lastModified($b) - File::lastModified($a));
         return $files;
-    }
-
-    private function parseLogFileLazy(string $filePath, int $page = 1): array
-    {
-        if (!File::exists($filePath) || File::size($filePath) === 0) {
-            return ['entries' => [], 'total' => 0, 'total_pages' => 1];
-        }
-
-        $pattern = '/^\[(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\](?:\s+\w+\.)?(\w+):\s+(.+)$/';
-        $entries = [];
-        $current = null;
-
-        $lines = LazyCollection::make(function () use ($filePath) {
-            $handle = fopen($filePath, 'r');
-            while (!feof($handle)) {
-                yield fgets($handle);
-            }
-            fclose($handle);
-        });
-
-        foreach ($lines as $line) {
-            $line = trim($line);
-            if (empty($line)) continue;
-
-            if (preg_match($pattern, $line, $matches)) {
-                if ($current) $entries[] = $current;
-                $current = [
-                    'timestamp' => $matches[1],
-                    'level'     => strtoupper($matches[2]),
-                    'message'   => $matches[3],
-                    'context'   => '',
-                ];
-            } elseif ($current) {
-                $current['context'] .= $line . "\n";
-            }
-        }
-
-        if ($current) $entries[] = $current;
-
-        $entries    = array_reverse($entries);
-        $total      = count($entries);
-        // $totalPages = max(1, ceil($total / $this->maxEntries));
-        // $entries    = array_slice($entries, ($page - 1) * $this->maxEntries, $this->maxEntries);
-
-        return ['entries' => $entries, 'total' => $total, 'total_pages' => 1];
-    }
-
-    private function calculateStats(string $filePath): array
-    {
-        $stats   = ['error' => 0, 'warning' => 0, 'info' => 0, 'debug' => 0];
-        $pattern = '/^\[[\d\s:-]+\](?:\s+\w+\.)?(\w+):/';
-
-        $handle = fopen($filePath, 'r');
-        while (!feof($handle)) {
-            $line = fgets($handle);
-            if (preg_match($pattern, $line, $matches)) {
-                $level = strtolower($matches[1]);
-                if (isset($stats[$level])) $stats[$level]++;
-            }
-        }
-        fclose($handle);
-
-        return $stats;
     }
 
     private function formatBytes(int $bytes): string

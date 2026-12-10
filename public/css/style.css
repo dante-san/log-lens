@@ -76,6 +76,10 @@ body {
     min-height: 100vh;
 }
 
+body.modal-open {
+    overflow: hidden;
+}
+
 .container {
     max-width: 1600px;
     margin: 0 auto;
@@ -436,6 +440,7 @@ select:focus {
     border-radius: 4px;
     transition: all 0.3s ease;
     line-height: 1.6;
+    cursor: pointer;
 }
 
 .log-entry:hover {
@@ -537,6 +542,85 @@ select:focus {
     font-size: 12px;
     color: #888;
     line-height: 1.6;
+}
+
+.log-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.log-modal.hidden {
+    display: none;
+}
+
+.log-modal-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+}
+
+.log-modal-content {
+    position: relative;
+    width: min(960px, 92vw);
+    max-height: 88vh;
+    background: #1e1e1e;
+    border: 1px solid #2d2d2d;
+    border-radius: 12px;
+    box-shadow: 0 16px 32px rgba(0, 0, 0, 0.5);
+    padding: 20px;
+    overflow: auto;
+}
+
+.log-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.log-modal-header h3 {
+    font-family: "Outfit", sans-serif;
+    font-size: 20px;
+    color: #61dafb;
+}
+
+.log-modal-meta {
+    margin-bottom: 16px;
+}
+
+.log-modal-section {
+    margin-bottom: 16px;
+}
+
+.log-modal-section h4 {
+    font-family: "Outfit", sans-serif;
+    font-size: 13px;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    color: #888;
+}
+
+.log-modal-block {
+    font-family: "JetBrains Mono", monospace;
+    background: #0f0f0f;
+    color: #e0e0e0;
+    border: 1px solid #2d2d2d;
+    border-radius: 8px;
+    padding: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    line-height: 1.7;
+}
+
+.log-modal-actions {
+    display: flex;
+    justify-content: flex-end;
 }
 
 .empty-state {
