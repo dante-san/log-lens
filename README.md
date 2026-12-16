@@ -3,34 +3,72 @@
 [![Latest version](https://img.shields.io/packagist/v/laxmidhar/log-lens)](https://packagist.org/packages/laxmidhar/log-lens)
 [![Total downloads](https://img.shields.io/packagist/dt/laxmidhar/log-lens)](https://packagist.org/packages/laxmidhar/log-lens)
 [![Tests](https://github.com/dante-san/log-lens/actions/workflows/tests.yml/badge.svg)](https://github.com/dante-san/log-lens/actions/workflows/tests.yml)
+[![PHP](https://img.shields.io/packagist/dependency-v/laxmidhar/log-lens/php)](https://packagist.org/packages/laxmidhar/log-lens)
+[![License](https://img.shields.io/packagist/l/laxmidhar/log-lens)](LICENSE)
 
-A fast, good-looking log viewer for Laravel. One page, no database, no build step.
+**A fast, good-looking log viewer for Laravel.** One page, no database, no build step. Install it and open `/logs`.
 
-![Log Lens showing a list of log entries](https://raw.githubusercontent.com/dante-san/log-lens/master/screenshot.png)
+![Log Lens: the list of entries with the details of one error open beside it](https://raw.githubusercontent.com/dante-san/log-lens/master/screenshots/dark.png)
+
+## Why Log Lens
+
+- **See what matters first.** Newest entries on top, colored by level, with the exception class and line right in the list.
+- **Find it fast.** Search messages and stack traces, filter by level and time, or click a bar in the timeline.
+- **Understand errors.** Readable stack traces with your own code marked, and links that open the right line in your editor.
+- **Spot the noise.** The grouped view turns 3,000 copies of the same error into one row with a count.
+- **Nothing to set up.** No database, no queue, no npm. Styles and scripts are served by the package.
+
+## Contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Security](#security)
+- [Configuration](#configuration)
+- [Using it](#using-it): [Search](#search), [Keyboard](#keyboard), [Open in editor](#open-in-editor), [Folders](#folders), [Log formats](#log-formats)
+- [For developers](#for-developers): [JSON API](#json-api), [Command line](#command-line), [Translations](#translations), [Custom views](#custom-views)
+- [Upgrading](#upgrading)
+- [Testing](#testing) · [Contributing](#contributing) · [Changelog](#changelog) · [License](#license)
 
 ## Features
 
-- Newest entries first, with level, time, message and the exception class and line
-- **Grouped view**: the same error 3,000 times shows up once, with a count and when it was first and last seen
-- **Timeline** of entries over time, split into errors and warnings; click a bar to see that time
-- **Live**: new entries show up at the top while you watch
-- Click an entry to see the full message, extra details and a readable stack trace, with your own code marked and vendor steps folded. On wide screens it opens beside the list, so you keep your place
+**Read and find**
+- Newest entries first, with level, time, message, and the exception class and line
+- Search messages, extra details and stack traces: leave words out, match exact words, or use a pattern
+- Filter by any of the 8 log levels, with a count for each, and by a from / to time
+- Pick how many entries each page shows: 25, 50, 100, 250 or 500
 - **Compact / Full** rows: Full shows the details and the first steps of your own code under every entry, so you can scan without clicking
+- Works with the keyboard, see [Keyboard](#keyboard)
+- Light and dark theme, following your system setting
+
+**Understand errors**
+- Click an entry to see the full message, extra details and a readable stack trace, with your own code marked and vendor steps folded. On wide screens it opens beside the list, so you keep your place
 - **Open in editor** links for every stack step (PhpStorm, VS Code, Cursor, Sublime, Zed and more)
+- **Grouped view**: the same error 3,000 times shows up once, with a count and when it was first and last seen
+- **Timeline** of entries over time, split into errors and warnings; click a bar to see only that time
+- **Live**: new entries show up at the top while you watch
 - Every entry has its own link you can share
-- Filter by any of the 8 log levels, with a count for each
-- Search messages and stack traces, leave words out, match exact words or use a pattern; pick a from / to time
-- Reads large files quickly and with little memory
-- Light and dark theme, follows your system setting
-- Works with the keyboard: `/` search, `j` `k` move, `Enter` open, `g` grouped, `l` Live, `v` compact / full, `?` all shortcuts
-- Download a whole file or only the entries you filtered; upload, empty or delete a file (each can be turned off)
-- **More than Laravel logs**: JSON logs, Nginx and Apache access and error logs, and PHP / PHP-FPM error logs, picked out on their own
+
+**Files**
 - **Many folders**: subfolders like `storage/logs/daily`, and other folders such as `/var/log/nginx`
+- **More than Laravel logs**: JSON logs, Nginx and Apache access and error logs, and PHP / PHP-FPM error logs, picked out on their own
+- Download a whole file or only the entries you filtered; upload, empty or delete a file (each can be turned off)
+- Reads large files with little memory, with a loading bar while it works
+
+**For developers**
 - **JSON API** for files, entries, groups and counts
 - `php artisan loglens:install` and `php artisan loglens:clear`
+- Add your own log formats
 - Every word on the page can be translated
-- Optional login check with a gate or a callback, and a warning when the page is open to everyone in production
-- Laravel 10, 11, 12 and 13
+
+| Light theme | Grouped view | Full rows |
+|---|---|---|
+| ![Light theme](https://raw.githubusercontent.com/dante-san/log-lens/master/screenshots/light.png) | ![Grouped view with the timeline](https://raw.githubusercontent.com/dante-san/log-lens/master/screenshots/grouped.png) | ![Full rows showing details under each error](https://raw.githubusercontent.com/dante-san/log-lens/master/screenshots/full-rows.png) |
+
+## Requirements
+
+- PHP 8.1 or newer
+- Laravel 10, 11, 12 or 13
 
 ## Install
 
@@ -38,7 +76,7 @@ A fast, good-looking log viewer for Laravel. One page, no database, no build ste
 composer require laxmidhar/log-lens
 ```
 
-Open `/logs` in your app. That's it — styles and scripts are served by the package, nothing to publish.
+Open `/logs` in your app. That's it.
 
 To copy the settings file and see how to add a login, run:
 
@@ -46,19 +84,20 @@ To copy the settings file and see how to add a login, run:
 php artisan loglens:install
 ```
 
-**Before using it on a live site, read [Security](#security).**
+> [!IMPORTANT]
+> Log files often hold private data. **Read [Security](#security) before using Log Lens on a live site.**
 
 ## Security
 
-Log files often hold private data. With the default settings, anyone who can reach the page can read, download, empty and upload log files. Pick one of these:
+With the default settings, anyone who can reach the page can read, download, empty and upload log files. Pick one of these:
 
-**1. Middleware** — in `config/loglens.php`:
+**1. Middleware**, in `config/loglens.php`:
 
 ```php
 'middleware' => ['web', 'auth'],
 ```
 
-**2. A gate** — only users the gate allows can open the page:
+**2. A gate**: only users the gate allows can open the page:
 
 ```php
 // config/loglens.php
@@ -68,7 +107,7 @@ Log files often hold private data. With the default settings, anyone who can rea
 Gate::define('viewLogLens', fn ($user) => $user->is_admin);
 ```
 
-**3. A callback** — for anything else:
+**3. A callback**, for anything else:
 
 ```php
 // app/Providers/AppServiceProvider.php, in boot()
@@ -79,6 +118,7 @@ You can also turn off uploads, emptying and deleting files (`allow_upload`, `all
 
 When the app runs in production and none of these are set, Log Lens shows a warning at the top of the page.
 
+> [!NOTE]
 > Version 2.0 will only open the page on your local machine unless a gate or callback allows it.
 
 ## Configuration
@@ -101,8 +141,8 @@ php artisan vendor:publish --tag=loglens-config
 | `allow_clear` | `true` | Show the Empty file button |
 | `allow_delete` | `null` | Show the Delete file button; `null` follows `allow_clear` |
 | `production_warning` | `true` | Warn when the page is open to everyone in production |
-| `cache_ttl` | `0` | Seconds to keep parsed pages in your cache; `0` turns it off |
-| `editor` | `null` | Editor for "open in editor" links (`LOGLENS_EDITOR`), see below |
+| `cache_ttl` | `0` | Seconds to keep read pages in your cache; `0` turns it off |
+| `editor` | `null` | Editor for "open in editor" links (`LOGLENS_EDITOR`), see [Open in editor](#open-in-editor) |
 | `editor_remote_path` | `null` | App folder as written in the logs, for example `/var/www/html` |
 | `editor_local_path` | `null` | The same folder on your machine |
 | `live_interval` | `5` | Seconds between Live checks; `0` hides the Live button |
@@ -114,7 +154,9 @@ php artisan vendor:publish --tag=loglens-config
 | `api` | `true` | Turn the [JSON API](#json-api) on or off |
 | `api_middleware` | `null` | Middleware for the API only; `null` uses `middleware` |
 
-## Searching
+## Using it
+
+### Search
 
 | You type | You get |
 |---|---|
@@ -125,7 +167,22 @@ php artisan vendor:publish --tag=loglens-config
 
 Search looks at the message, the extra details and the stack trace. Use From and To for a time range, or click a bar in the timeline.
 
-## Open in editor
+### Keyboard
+
+| Key | Does |
+|---|---|
+| `/` | Go to search |
+| `j` / `k` | Next / previous entry |
+| `Enter` | Open entry |
+| `Esc` | Close |
+| `[` / `]` | Newer / older page |
+| `g` | Switch between all entries and grouped |
+| `l` | Turn Live on or off |
+| `v` | Compact or Full rows |
+| `t` | Switch light / dark |
+| `?` | Show all shortcuts |
+
+### Open in editor
 
 Set the editor in `.env`:
 
@@ -142,13 +199,7 @@ LOGLENS_REMOTE_PATH=/var/www/html
 LOGLENS_LOCAL_PATH=/Users/you/code/my-app
 ```
 
-To change the page itself, publish the views and edit them in `resources/views/vendor/loglens/`:
-
-```bash
-php artisan vendor:publish --tag=loglens-views
-```
-
-## Folders
+### Folders
 
 Log Lens reads `storage/logs` and the folders inside it, so `storage/logs/daily/laravel-2026-03-01.log` shows up under "daily" in the file list. Only `.log` and `.txt` files are shown, plus rotated copies like `access.log.1`. Hidden folders are skipped.
 
@@ -164,7 +215,7 @@ To read other folders too, list them in `config/loglens.php`. Labels are optiona
 
 The first folder is where uploads go. Make sure the web server user can read the others.
 
-## Log formats
+### Log formats
 
 Log Lens looks at the first lines of each file and picks the format that fits:
 
@@ -200,7 +251,9 @@ class PipeFormat extends \Laxmidhar\LogLens\Formats\AbstractFormat
 }
 ```
 
-## JSON API
+## For developers
+
+### JSON API
 
 The API uses the same middleware and login check as the page. Set `api_middleware` to use something else, like `['api', 'auth:sanctum']`.
 
@@ -214,7 +267,7 @@ The API uses the same middleware and login check as the page. Set `api_middlewar
 
 Leave out `file` to use the newest file. Use the `id` from `/api/files` for files in subfolders or other folders.
 
-## Command line
+### Command line
 
 ```bash
 php artisan loglens:install            # copy the settings file and show how to add a login
@@ -225,7 +278,7 @@ php artisan loglens:clear --all        # empty every log file Log Lens shows
 
 Add `--force` to skip the question, for example in a scheduled task.
 
-## Translations
+### Translations
 
 All text on the page comes from `lang/en/ui.php` and `lang/en/messages.php`. To translate it, copy them into your app:
 
@@ -235,21 +288,24 @@ php artisan vendor:publish --tag=loglens-lang
 
 Then copy `lang/vendor/loglens/en` to `lang/vendor/loglens/de` (or your language) and change the text. Log Lens uses your app's locale.
 
-## Upgrading from 1.x
+### Custom views
 
-Run `composer update laxmidhar/log-lens`. Nothing else is needed:
+To change the page itself, publish the views and edit them in `resources/views/vendor/loglens/`:
+
+```bash
+php artisan vendor:publish --tag=loglens-views
+```
+
+Published views don't get new features when you update, so only publish them if you need to.
+
+## Upgrading
+
+From 1.0, run `composer update laxmidhar/log-lens`. Nothing else is needed:
 
 - Your published config keeps working. New settings use their defaults.
 - If you published the 1.0 view, it keeps working, but you won't see the new design. Delete `resources/views/vendor/loglens` to get it.
-- You can delete `public/vendor/loglens`. The new page loads its files from the package.
+- You can delete `public/vendor/loglens`. The page now loads its files from the package.
 - Old links like `/logs?file=laravel.log&level=error&page=2` still work. A `date=` link becomes a from / to range for that day.
-- If you published the 1.1 views, delete them too, so you get the grouped view, timeline and Live.
-- If you published 1.2 views, they keep working but show English text and only list files by name. Delete them to get folders and translations.
-
-## Requirements
-
-- PHP 8.1 or newer
-- Laravel 10, 11, 12 or 13
 
 ## Testing
 
@@ -257,6 +313,14 @@ Run `composer update laxmidhar/log-lens`. Nothing else is needed:
 composer install
 ./vendor/bin/pest --parallel --processes=4
 ```
+
+## Contributing
+
+Bug reports and pull requests are welcome on [GitHub](https://github.com/dante-san/log-lens). Please run the tests before opening a pull request, and keep page text short and plain.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## License
 

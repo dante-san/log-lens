@@ -1209,6 +1209,18 @@ a.ll-page:hover { border-color: var(--accent); background: var(--surface-2); }
     .ll-field-search { grid-column: 1 / -1; grid-row: 1; }
 }
 
+/* The same steps by the toolbar's own width, for when the details panel takes part of a wide screen. */
+.ll-toolbar { container-type: inline-size; }
+@container (max-width: 1030px) {
+    .ll-filters { grid-template-columns: minmax(0, 1fr) 236px 236px auto; }
+    .ll-field-search { grid-column: 1 / -1; grid-row: 1; }
+}
+@container (max-width: 720px) {
+    .ll-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .ll-field-file { grid-column: 1 / -1; }
+    .ll-field-submit { grid-column: 1 / -1; margin-top: 0; }
+}
+
 @media (max-width: 760px) {
     .ll-main { padding: var(--space-3); gap: var(--space-3); }
     .ll-topbar { padding: var(--space-2) var(--space-3); }
