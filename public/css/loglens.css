@@ -1,4 +1,4 @@
-/* Log Lens 1.2 — served by the package at {prefix}/_assets/loglens.css */
+/* Log Lens 1.3 — served by the package at {prefix}/_assets/loglens.css */
 
 @font-face { font-family: "Outfit"; src: url("Outfit-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Outfit"; src: url("Outfit-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
@@ -469,6 +469,16 @@ mark {
     font-weight: 600;
 }
 .ll-panel-title .ll-icon { color: var(--accent); }
+.ll-folder { color: var(--text-muted); font-weight: 400; white-space: nowrap; }
+.ll-format {
+    flex: none;
+    padding: 1px 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 500;
+}
 .ll-panel-meta { color: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .ll-panel-meta strong { color: var(--text); font-weight: 600; }
 

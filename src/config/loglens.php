@@ -27,6 +27,50 @@ return [
     'gate' => null,
 
     /*
+    | Folders to look for log files in. null means storage/logs. Give a list, with labels if you like:
+    |     'paths' => [
+    |         'App' => storage_path('logs'),
+    |         'Nginx' => '/var/log/nginx',
+    |     ],
+    | The first folder is where uploads go. Only .log and .txt files (and rotated copies like access.log.1) are shown.
+    */
+    'paths' => null,
+
+    /*
+    | Also show log files in folders inside those folders, up to this many levels deep.
+    */
+    'subfolders' => true,
+    'subfolder_depth' => 3,
+
+    /*
+    | Most files listed, so a folder with thousands of old logs doesn't slow the page down.
+    */
+    'max_files' => 1000,
+
+    /*
+    | Log formats Log Lens can read. Each file's format is picked from its first lines.
+    | Add your own class that implements Laxmidhar\LogLens\Formats\LogFormat.
+    */
+    'formats' => [
+        \Laxmidhar\LogLens\Formats\LaravelFormat::class,
+        \Laxmidhar\LogLens\Formats\JsonFormat::class,
+        \Laxmidhar\LogLens\Formats\AccessLogFormat::class,
+        \Laxmidhar\LogLens\Formats\NginxErrorFormat::class,
+        \Laxmidhar\LogLens\Formats\ApacheErrorFormat::class,
+        \Laxmidhar\LogLens\Formats\PhpFormat::class,
+    ],
+
+    /*
+    | JSON API at {route_prefix}/api, behind the same middleware and access checks as the page.
+    */
+    'api' => true,
+
+    /*
+    | Middleware for the API only, for example ['api', 'auth:sanctum']. null uses 'middleware' above.
+    */
+    'api_middleware' => null,
+
+    /*
     | Entries shown on each page.
     */
     'max_entries' => 500,

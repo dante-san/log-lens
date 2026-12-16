@@ -3,6 +3,8 @@
 namespace Laxmidhar\LogLens\Services;
 
 use Illuminate\Support\Facades\Cache;
+use Laxmidhar\LogLens\Formats\LaravelFormat;
+use Laxmidhar\LogLens\Formats\LogFormat;
 
 class LogParser
 {
@@ -33,6 +35,16 @@ class LogParser
      * @var array<string, string> recent message => group hash, so repeated messages are hashed once
      */
     private array $hashMemo = [];
+
+    /**
+     * @var array<string, LogFormat>|null name => format, from config('loglens.formats')
+     */
+    private ?array $formats = null;
+
+    /**
+     * @var array<string, string> file path => format name
+     */
+    private array $formatMemo = [];
 
     /**
      * Parse one page of entries, newest first, reading the file once.
@@ -117,7 +129,7 @@ class LogParser
         }
 
         try {
-            $entry = $this->readAt($handle, $offset);
+            $entry = $this->readAt($handle, $offset, $this->formatFor($filePath));
 
             return $entry === null ? null : $this->enrich($entry);
         } finally {
@@ -185,24 +197,107 @@ class LogParser
     }
 
     /**
-     * Turn an entry back into log text.
+     * Turn an entry back into log text, as it was in the file.
      *
      * @param array<string, mixed> $entry
      */
     public function toText(array $entry): string
     {
-        $env = $entry['env'] !== '' ? $entry['env'] . '.' : '';
-
-        return '[' . $entry['timestamp'] . '] ' . $env . $entry['level'] . ': ' . $entry['message'] . "\n" . $entry['context'];
+        return $this->formatNamed($entry['format'] ?? 'laravel')->toText($entry);
     }
 
     /**
-     * Stream every entry in file order, starting at a byte offset. Lines before the first header are skipped.
+     * The formats Log Lens knows, from config('loglens.formats').
      *
-     * @return \Generator<int, array{timestamp:string, level:string, message:string, context:string, offset:int, env:string}>
+     * @return array<string, LogFormat>
+     */
+    public function formats(): array
+    {
+        if ($this->formats !== null) {
+            return $this->formats;
+        }
+
+        $formats = [];
+        foreach ((array) config('loglens.formats', [LaravelFormat::class]) as $class) {
+            $format = is_string($class) && class_exists($class) ? app($class) : $class;
+            if ($format instanceof LogFormat) {
+                $formats[$format->name()] = $format;
+            }
+        }
+
+        if (!isset($formats['laravel'])) {
+            $formats = ['laravel' => new LaravelFormat()] + $formats;
+        }
+
+        return $this->formats = $formats;
+    }
+
+    /**
+     * The format of a file, picked by trying each format on its first lines. Laravel when nothing fits.
+     */
+    public function formatFor(string $filePath): LogFormat
+    {
+        if (isset($this->formatMemo[$filePath])) {
+            return $this->formatNamed($this->formatMemo[$filePath]);
+        }
+
+        $formats = $this->formats();
+        $lines = [];
+        $handle = @fopen($filePath, 'r');
+        if ($handle) {
+            $read = 0;
+            while (count($lines) < 30 && $read < 65536 && ($line = fgets($handle)) !== false) {
+                $read += strlen($line);
+                $line = rtrim($line, "\r\n");
+                if (trim($line) !== '') {
+                    $lines[] = $line;
+                }
+            }
+            fclose($handle);
+        }
+
+        if ($lines === []) {
+            return $formats['laravel'];
+        }
+
+        $best = 'laravel';
+        $bestScore = 0;
+        foreach ($formats as $name => $format) {
+            $score = 0;
+            foreach ($lines as $line) {
+                if ($format->start($line) !== null) {
+                    $score++;
+                }
+            }
+            if ($score > $bestScore) {
+                $best = $name;
+                $bestScore = $score;
+            }
+        }
+
+        $this->formatMemo[$filePath] = $best;
+
+        return $formats[$best];
+    }
+
+    public function formatNamed(string $name): LogFormat
+    {
+        $formats = $this->formats();
+
+        return $formats[$name] ?? $formats['laravel'];
+    }
+
+    /**
+     * Stream every entry in file order, starting at a byte offset. Lines before the first entry are skipped.
+     *
+     * @return \Generator<int, array{timestamp:string, level:string, message:string, context:string, offset:int, env:string, raw:string, format:string}>
      */
     public function entries(string $filePath, int $start = 0): \Generator
     {
+        $format = $this->formatFor($filePath);
+        $name = $format->name();
+        $fast = get_class($format) === LaravelFormat::class;
+
         $handle = @fopen($filePath, 'r');
         if (!$handle) {
             return;
@@ -226,11 +321,28 @@ class LogParser
                     continue;
                 }
 
-                if ($line[0] === '[' && preg_match(self::HEADER_PATTERN, $line, $matches)) {
+                if ($fast) {
+                    // Laravel files are by far the most common, so skip the format call for them.
+                    if ($line[0] === '[' && preg_match(self::HEADER_PATTERN, $line, $m)) {
+                        if ($current !== null) {
+                            yield $current;
+                        }
+                        $current = [
+                            'timestamp' => $m[1], 'level' => strtoupper($m[3]), 'message' => $m[4], 'context' => '',
+                            'offset' => (int) $offset, 'env' => $m[2], 'raw' => $line, 'format' => 'laravel',
+                        ];
+                    } elseif ($current !== null) {
+                        $current['context'] .= $line . "\n";
+                    }
+                    continue;
+                }
+
+                $parts = $format->start($line);
+                if ($parts !== null) {
                     if ($current !== null) {
                         yield $current;
                     }
-                    $current = $this->makeEntry($matches, (int) $offset);
+                    $current = $this->makeEntry($parts, (int) $offset, $line, $name);
                 } elseif ($current !== null) {
                     $current['context'] .= $line . "\n";
                 }
@@ -390,11 +502,12 @@ class LogParser
         $from = max(0, $to - $perPage + 1);
 
         $entries = [];
+        $format = $this->formatFor($filePath);
         $handle = fopen($filePath, 'r');
         if ($handle) {
             try {
                 for ($i = $to; $i >= $from; $i--) {
-                    $entry = $this->readAt($handle, $buffer[$i % $window]);
+                    $entry = $this->readAt($handle, $buffer[$i % $window], $format);
                     if ($entry !== null) {
                         $entries[] = $this->enrich($entry);
                     }
@@ -497,100 +610,64 @@ class LogParser
      * @param resource $handle
      * @return array{timestamp:string, level:string, message:string, context:string, offset:int, env:string}|null
      */
-    private function readAt($handle, int $offset): ?array
+    private function readAt($handle, int $offset, LogFormat $format): ?array
     {
         fseek($handle, $offset);
         $line = fgets($handle);
-        if ($line === false || !preg_match(self::HEADER_PATTERN, rtrim($line, "\r\n"), $matches)) {
+        if ($line === false) {
             return null;
         }
 
-        $entry = $this->makeEntry($matches, $offset);
+        $line = rtrim($line, "\r\n");
+        $parts = $format->start($line);
+        if ($parts === null) {
+            return null;
+        }
+
+        $entry = $this->makeEntry($parts, $offset, $line, $format->name());
 
         while (($line = fgets($handle)) !== false) {
             $line = rtrim($line, "\r\n");
-            if ($line !== '' && $line[0] === '[' && preg_match(self::HEADER_PATTERN, $line)) {
+            if (trim($line) === '') {
+                continue;
+            }
+            if ($format->start($line) !== null) {
                 break;
             }
-            if (trim($line) !== '') {
-                $entry['context'] .= $line . "\n";
-            }
+            $entry['context'] .= $line . "\n";
         }
 
         return $entry;
     }
 
     /**
-     * @param array<int, string> $matches
-     * @return array{timestamp:string, level:string, message:string, context:string, offset:int, env:string}
+     * @param array<string, string> $parts from LogFormat::start()
+     * @return array{timestamp:string, level:string, message:string, context:string, offset:int, env:string, raw:string, format:string}
      */
-    private function makeEntry(array $matches, int $offset): array
+    private function makeEntry(array $parts, int $offset, string $line, string $format): array
     {
         return [
-            'timestamp' => $matches[1],
-            'level' => strtoupper($matches[3]),
-            'message' => $matches[4],
-            'context' => '',
+            'timestamp' => $parts['timestamp'],
+            'level' => strtoupper($parts['level']),
+            'message' => $parts['message'],
+            'context' => $parts['context'] ?? '',
             'offset' => $offset,
-            'env' => $matches[2] ?? '',
+            'env' => $parts['env'] ?? '',
+            'raw' => $line,
+            'format' => $format,
         ];
     }
 
     /**
-     * Add display helpers: a clean message (text), decoded trailing JSON (context_json), exception details,
-     * the stack trace as text (trace) and as a list of frames (frames), and other context values (extra).
+     * Add display helpers: a clean message (text), decoded JSON (context_json), exception details,
+     * the stack trace as text (trace) and as a list of frames (frames), and other values (extra).
      *
      * @param array<string, mixed> $entry
      * @return array<string, mixed>
      */
     public function enrich(array $entry): array
     {
-        $entry['text'] = $entry['message'];
-        $entry['context_json'] = null;
-        $entry['exception'] = null;
-
-        $message = (string) $entry['message'];
-        $context = rtrim((string) $entry['context'], "\n");
-
-        // Monolog writes "message {json}" with the JSON possibly running over several lines.
-        $start = strpos($message, ' {');
-        $tries = 0;
-        while ($start !== false && $tries < 5) {
-            $candidate = substr($message, $start + 1) . ($context !== '' ? "\n" . $context : '');
-            $decoded = json_decode(str_replace(["\r\n", "\n"], '\n', $candidate), true);
-
-            if (is_array($decoded)) {
-                $entry['text'] = rtrim(substr($message, 0, $start));
-                $entry['context_json'] = $decoded;
-                break;
-            }
-
-            $start = strpos($message, ' {', $start + 2);
-            $tries++;
-        }
-
-        $exception = is_array($entry['context_json']) ? ($entry['context_json']['exception'] ?? null) : null;
-        if (is_string($exception)
-            && preg_match('/^\[object\] \(([^\s(]+)\(code: (-?\d+)\): (.*) at (.+?):(\d+)\)/s', $exception, $m)) {
-            $entry['exception'] = [
-                'class' => $m[1],
-                'code' => (int) $m[2],
-                'message' => $m[3],
-                'file' => $m[4],
-                'line' => (int) $m[5],
-            ];
-        }
-
-        // What to show under "Stack trace" and "Details" in the entry view.
-        $entry['trace'] = is_string($exception) ? rtrim($exception) : $context;
-        $entry['frames'] = $this->frames($entry['trace']);
-        $extra = $entry['context_json'];
-        if (is_array($extra) && is_string($exception)) {
-            unset($extra['exception']);
-        }
-        $entry['extra'] = is_array($extra) && $extra !== [] ? $extra : null;
-
-        return $entry;
+        return $this->formatNamed($entry['format'] ?? 'laravel')->enrich($entry, $this);
     }
 
     /**

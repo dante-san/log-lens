@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Gate;
 
 class LogLens
 {
-    public const VERSION = '1.2.0';
+    public const VERSION = '1.3.0';
 
     /**
      * @var (Closure(Request): bool)|null
@@ -66,5 +66,15 @@ class LogLens
         }
 
         return false;
+    }
+
+    /**
+     * Deleting files follows allow_clear unless allow_delete is set.
+     */
+    public static function canDelete(): bool
+    {
+        $setting = config('loglens.allow_delete');
+
+        return (bool) ($setting ?? config('loglens.allow_clear', true));
     }
 }

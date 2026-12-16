@@ -30,7 +30,7 @@
         </span>
         @if ($hasMore)
             <svg class="ll-icon ll-entry-more" aria-hidden="true"><use href="#ll-i-layers"></use></svg>
-            <span class="ll-visually-hidden">Has more details</span>
+            <span class="ll-visually-hidden">{{ __('loglens::ui.has_more') }}</span>
         @endif
     </a>
 </li>

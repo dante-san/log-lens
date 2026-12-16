@@ -23,6 +23,11 @@ A fast, good-looking log viewer for Laravel. One page, no database, no build ste
 - Light and dark theme, follows your system setting
 - Works with the keyboard: `/` search, `j` `k` move, `Enter` open, `g` grouped, `l` Live, `?` all shortcuts
 - Download a whole file or only the entries you filtered; upload, empty or delete a file (each can be turned off)
+- **More than Laravel logs**: JSON logs, Nginx and Apache access and error logs, and PHP / PHP-FPM error logs, picked out on their own
+- **Many folders**: subfolders like `storage/logs/daily`, and other folders such as `/var/log/nginx`
+- **JSON API** for files, entries, groups and counts
+- `php artisan loglens:install` and `php artisan loglens:clear`
+- Every word on the page can be translated
 - Optional login check with a gate or a callback, and a warning when the page is open to everyone in production
 - Laravel 10, 11, 12 and 13
 
@@ -33,6 +38,12 @@ composer require laxmidhar/log-lens
 ```
 
 Open `/logs` in your app. That's it — styles and scripts are served by the package, nothing to publish.
+
+To copy the settings file and see how to add a login, run:
+
+```bash
+php artisan loglens:install
+```
 
 **Before using it on a live site, read [Security](#security).**
 
@@ -94,6 +105,13 @@ php artisan vendor:publish --tag=loglens-config
 | `editor_remote_path` | `null` | App folder as written in the logs, for example `/var/www/html` |
 | `editor_local_path` | `null` | The same folder on your machine |
 | `live_interval` | `5` | Seconds between Live checks; `0` hides the Live button |
+| `paths` | `null` | Folders to read; `null` means `storage/logs`. See [Folders](#folders) |
+| `subfolders` | `true` | Also read folders inside those folders |
+| `subfolder_depth` | `3` | How many folders deep to look |
+| `max_files` | `1000` | Most files listed |
+| `formats` | all built in | Log formats to try, see [Log formats](#log-formats) |
+| `api` | `true` | Turn the [JSON API](#json-api) on or off |
+| `api_middleware` | `null` | Middleware for the API only; `null` uses `middleware` |
 
 ## Searching
 
@@ -129,7 +147,94 @@ To change the page itself, publish the views and edit them in `resources/views/v
 php artisan vendor:publish --tag=loglens-views
 ```
 
-## Upgrading from 1.0 or 1.1
+## Folders
+
+Log Lens reads `storage/logs` and the folders inside it, so `storage/logs/daily/laravel-2026-03-01.log` shows up under "daily" in the file list. Only `.log` and `.txt` files are shown, plus rotated copies like `access.log.1`. Hidden folders are skipped.
+
+To read other folders too, list them in `config/loglens.php`. Labels are optional:
+
+```php
+'paths' => [
+    'App' => storage_path('logs'),
+    'Nginx' => '/var/log/nginx',
+    'PHP' => '/var/log/php',
+],
+```
+
+The first folder is where uploads go. Make sure the web server user can read the others.
+
+## Log formats
+
+Log Lens looks at the first lines of each file and picks the format that fits:
+
+| Format | Example |
+|---|---|
+| Laravel | `[2026-03-01 10:00:00] local.ERROR: Something broke {"exception":"..."}` |
+| JSON | `{"message":"Order failed","level_name":"ERROR","datetime":"2026-03-01T10:00:00+00:00","context":{}}` |
+| Access log (Nginx, Apache) | `203.0.113.9 - - [01/Mar/2026:10:00:00 +0000] "GET /users/42 HTTP/1.1" 404 153 "-" "curl/8.0"` |
+| Nginx error log | `2026/03/01 10:00:00 [error] 12#12: *3 connect() failed, client: 203.0.113.9` |
+| Apache error log | `[Sun Mar 01 10:00:00 2026] [core:error] [pid 1234] AH00124: Request exceeded the limit` |
+| PHP / PHP-FPM | `[01-Mar-2026 10:00:00 UTC] PHP Fatal error:  Uncaught RuntimeException: Boom in /app/a.php:12` |
+
+In access logs, 5xx answers count as errors and 4xx as warnings.
+
+To add your own format, write a class that extends `Laxmidhar\LogLens\Formats\AbstractFormat` and add it to `formats`:
+
+```php
+class PipeFormat extends \Laxmidhar\LogLens\Formats\AbstractFormat
+{
+    public function name(): string { return 'pipe'; }
+    public function label(): string { return 'Pipe'; }
+
+    // "2026-03-01 10:00:00|ERROR|Disk full"
+    public function start(string $line): ?array
+    {
+        $parts = explode('|', $line, 3);
+        if (count($parts) !== 3) {
+            return null; // not the first line of an entry
+        }
+
+        return ['timestamp' => $parts[0], 'level' => $this->level($parts[1]), 'message' => $parts[2]];
+    }
+}
+```
+
+## JSON API
+
+The API uses the same middleware and login check as the page. Set `api_middleware` to use something else, like `['api', 'auth:sanctum']`.
+
+| Address | What you get |
+|---|---|
+| `GET /logs/api/files` | Every log file with its id, folder, size, last change and format |
+| `GET /logs/api/entries?file=laravel.log` | Entries, newest first. Takes `page`, `per_page` (up to 1000) and the same filters as the page: `level`, `search`, `regex`, `from`, `to`, `group` |
+| `GET /logs/api/entries/{offset}?file=laravel.log` | One entry |
+| `GET /logs/api/groups?file=laravel.log` | Grouped messages with counts and first and last time seen |
+| `GET /logs/api/stats?file=laravel.log` | Counts per level and the timeline |
+
+Leave out `file` to use the newest file. Use the `id` from `/api/files` for files in subfolders or other folders.
+
+## Command line
+
+```bash
+php artisan loglens:install            # copy the settings file and show how to add a login
+php artisan loglens:clear              # empty laravel.log (asks first)
+php artisan loglens:clear worker.log   # empty another file
+php artisan loglens:clear --all        # empty every log file Log Lens shows
+```
+
+Add `--force` to skip the question, for example in a scheduled task.
+
+## Translations
+
+All text on the page comes from `lang/en/ui.php` and `lang/en/messages.php`. To translate it, copy them into your app:
+
+```bash
+php artisan vendor:publish --tag=loglens-lang
+```
+
+Then copy `lang/vendor/loglens/en` to `lang/vendor/loglens/de` (or your language) and change the text. Log Lens uses your app's locale.
+
+## Upgrading from 1.x
 
 Run `composer update laxmidhar/log-lens`. Nothing else is needed:
 
@@ -138,6 +243,7 @@ Run `composer update laxmidhar/log-lens`. Nothing else is needed:
 - You can delete `public/vendor/loglens`. The new page loads its files from the package.
 - Old links like `/logs?file=laravel.log&level=error&page=2` still work. A `date=` link becomes a from / to range for that day.
 - If you published the 1.1 views, delete them too, so you get the grouped view, timeline and Live.
+- If you published 1.2 views, they keep working but show English text and only list files by name. Delete them to get folders and translations.
 
 ## Requirements
 

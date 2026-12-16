@@ -1,4 +1,4 @@
-/* Log Lens 1.2 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
+/* Log Lens 1.3 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
 (function () {
     'use strict';
 
@@ -11,6 +11,13 @@
     var drawer = document.getElementById('ll-detail');
     var currentOffset = null;
     var lastTrigger = null;
+
+    // Text from lang/en/ui.php (js), with :placeholders filled in.
+    function t(key, values, fallback) {
+        var text = (config.text && config.text[key]) || fallback || key;
+        Object.keys(values || {}).forEach(function (name) { text = text.split(':' + name).join(String(values[name])); });
+        return text;
+    }
 
     function $(selector, root) { return (root || document).querySelector(selector); }
     function $all(selector, root) { return Array.prototype.slice.call((root || document).querySelectorAll(selector)); }
@@ -42,7 +49,7 @@
     function labelThemeButton(theme) {
         var btn = $('[data-theme-toggle]');
         if (!btn) return;
-        var label = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+        var label = theme === 'dark' ? t('theme_light', null, 'Switch to light theme') : t('theme_dark', null, 'Switch to dark theme');
         btn.setAttribute('aria-label', label);
         btn.setAttribute('title', label + ' (t)');
     }
@@ -147,13 +154,13 @@
             .then(function (result) {
                 if (String(offset) !== currentOffset) return; // a newer request replaced this one
                 if (!result.ok || !result.data.entry) {
-                    throw new Error((result.data && result.data.message) || 'This entry could not be loaded.');
+                    throw new Error((result.data && result.data.message) || t('entry_failed'));
                 }
                 fillDrawer(result.data);
             })
             .catch(function (error) {
                 if (String(offset) !== currentOffset) return;
-                showDrawerError(error.message || 'This entry could not be loaded. Check your connection and try again.');
+                showDrawerError(error.message || t('entry_failed'));
             })
             .finally(function () {
                 body.removeAttribute('aria-busy');
@@ -193,7 +200,7 @@
             area.style.opacity = '0';
             (drawer && drawer.open ? drawer : document.body).appendChild(area);
             area.select();
-            try { document.execCommand('copy'); toast(done); } catch (e) { toast('Copy did not work in this browser.', 'error'); }
+            try { document.execCommand('copy'); toast(done); } catch (e) { toast(t('copy_failed'), 'error'); }
             area.remove();
         };
         if (navigator.clipboard && window.isSecureContext) {
@@ -211,7 +218,7 @@
 
         var maxKb = parseInt(input.dataset.maxKb || '0', 10);
         if (maxKb && file.size > maxKb * 1024) {
-            toast('That file is too big. The limit is ' + Math.round(maxKb / 1024 * 10) / 10 + ' MB.', 'error');
+            toast(t('too_big', { size: Math.round(maxKb / 1024 * 10) / 10 }), 'error');
             input.value = '';
             return;
         }
@@ -219,7 +226,7 @@
         var form = input.form;
         var label = $('label[for="' + input.id + '"]', form);
         if (label) label.setAttribute('aria-busy', 'true');
-        toast('Uploading ' + file.name + '…');
+        toast(t('uploading', { name: file.name }));
 
         fetch(form.action, {
             method: 'POST',
@@ -236,10 +243,10 @@
                     return;
                 }
                 var errors = result.data.errors && result.data.errors.logFile;
-                toast((errors && errors[0]) || result.data.message || 'The file could not be uploaded.', 'error');
+                toast((errors && errors[0]) || result.data.message || t('upload_failed'), 'error');
             })
             .catch(function () {
-                toast('The file could not be uploaded. Check your connection and try again.', 'error');
+                toast(t('upload_offline'), 'error');
             })
             .finally(function () {
                 if (label) label.removeAttribute('aria-busy');
@@ -274,9 +281,9 @@
         var step = target.closest('[data-step]');
         if (step) { stepDrawer(parseInt(step.dataset.step, 10)); return; }
 
-        if (target.closest('[data-copy-entry]')) { copy(entryAsText(), 'Entry copied'); return; }
+        if (target.closest('[data-copy-entry]')) { copy(entryAsText(), t('entry_copied')); return; }
 
-        if (target.closest('[data-copy-link]')) { copy(window.location.href, 'Link copied'); return; }
+        if (target.closest('[data-copy-link]')) { copy(window.location.href, t('link_copied')); return; }
 
         var confirmBtn = target.closest('[data-confirm]');
         if (confirmBtn) {
@@ -328,9 +335,9 @@
         if (!livePill) return;
         var text = $('[data-live-text]', livePill);
         if (needsReload) {
-            text.textContent = 'The file changed · Reload';
+            text.textContent = t('file_changed');
         } else {
-            text.textContent = pendingCount + (pendingCount === 1 ? ' new entry' : ' new entries') + ' · Show';
+            text.textContent = t(pendingCount === 1 ? 'new_one' : 'new_many', { n: pendingCount });
         }
         livePill.hidden = !needsReload && pendingCount === 0;
     }
@@ -346,7 +353,7 @@
         var rows = Array.prototype.slice.call(holder.children);
         rows.forEach(function (row) { row.classList.add('is-new'); });
         for (var i = rows.length - 1; i >= 0; i--) list.insertBefore(rows[i], list.firstChild);
-        toast(pendingCount + (pendingCount === 1 ? ' new entry added' : ' new entries added'));
+        toast(t(pendingCount === 1 ? 'added_one' : 'added_many', { n: pendingCount }));
         pendingHtml = '';
         pendingCount = 0;
         updatePill();
@@ -389,7 +396,7 @@
             poll();
             liveTimer = setInterval(poll, Math.max(1, Number(config.liveInterval || 5)) * 1000);
         }
-        toast(on ? 'Live is on. New entries will show up here.' : 'Live is off.');
+        toast(t(on ? 'live_on' : 'live_off'));
     }
 
     if (liveBtn) {

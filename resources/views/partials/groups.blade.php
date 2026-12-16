@@ -1,5 +1,5 @@
 @if (count($groups) > 0)
-    <ol class="ll-groups" id="ll-entries" aria-label="Messages grouped, most frequent first">
+    <ol class="ll-groups" id="ll-entries" aria-label="{{ __('loglens::ui.groups_label') }}">
         @foreach ($groups as $group)
             @php
                 try {
@@ -12,14 +12,14 @@
             @endphp
             <li class="ll-entry ll-level-{{ $group['level'] }}">
                 <a class="ll-entry-link ll-group-link" href="{{ $ui->url(['view' => 'entries', 'group' => $group['hash'], 'page' => null]) }}">
-                    <span class="ll-group-count" title="{{ number_format($group['count']) }} entries">
+                    <span class="ll-group-count" title="{{ trans_choice('loglens::ui.n_entries', $group['count'], ['n' => number_format($group['count'])]) }}">
                         {{ $group['count'] >= 10000 ? number_format($group['count'] / 1000, 0) . 'k' : number_format($group['count']) }}
-                        <span class="ll-visually-hidden">entries</span>
+                        <span class="ll-visually-hidden">{{ trans_choice('loglens::ui.entries_word', $group['count']) }}</span>
                     </span>
                     <span class="ll-badge ll-badge-{{ $group['level'] }}">{{ strtoupper($group['level']) }}</span>
                     <span class="ll-entry-body">
                         <span class="ll-entry-msg">{{ $ui->highlight($group['message']) }}</span>
-                        <span class="ll-entry-exc">Last seen {{ $lastSeen }} · first seen {{ $firstSeen }}</span>
+                        <span class="ll-entry-exc">{{ __('loglens::ui.seen', ['last' => $lastSeen, 'first' => $firstSeen]) }}</span>
                     </span>
                     <svg class="ll-icon ll-entry-more" aria-hidden="true"><use href="#ll-i-chevron-right"></use></svg>
                 </a>
@@ -28,9 +28,9 @@
     </ol>
     @if ($groupCount > count($groups) || $otherGroups > 0)
         <p class="ll-list-note">
-            Showing the {{ count($groups) }} most frequent of {{ number_format($groupCount) }} messages.
-            @if ($otherGroups > 0) {{ number_format($otherGroups) }} more entries were not grouped. @endif
-            Add a search or level filter to narrow them down.
+            {{ __('loglens::ui.groups_more', ['shown' => count($groups), 'total' => number_format($groupCount)]) }}
+            @if ($otherGroups > 0) {{ __('loglens::ui.groups_other', ['n' => number_format($otherGroups)]) }} @endif
+            {{ __('loglens::ui.groups_narrow') }}
         </p>
     @endif
 @else

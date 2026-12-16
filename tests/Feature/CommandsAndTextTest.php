@@ -1,0 +1,74 @@
+<?php
+
+use Illuminate\Support\Facades\File;
+
+beforeEach(function () {
+    $this->writeLog('laravel.log', $this->sampleLog());
+    $this->writeLog('worker.log', "[2026-03-01 10:00:00] local.INFO: Job done\n");
+});
+
+it('empties one file from the command line', function () {
+    $this->artisan('loglens:clear', ['file' => 'worker.log', '--force' => true])->assertSuccessful();
+
+    expect(File::get(storage_path('logs/worker.log')))->toBe('')
+        ->and(File::get(storage_path('logs/laravel.log')))->not->toBe('');
+});
+
+it('asks before emptying, and leaves files alone on no', function () {
+    $this->artisan('loglens:clear')
+        ->expectsConfirmation('Empty laravel.log? This can\'t be undone.', 'no')
+        ->assertSuccessful();
+
+    expect(File::get(storage_path('logs/laravel.log')))->not->toBe('');
+});
+
+it('empties every file with --all', function () {
+    $this->artisan('loglens:clear', ['--all' => true, '--force' => true])->assertSuccessful();
+
+    expect(File::get(storage_path('logs/laravel.log')))->toBe('')
+        ->and(File::get(storage_path('logs/worker.log')))->toBe('');
+});
+
+it('fails for a file it does not list', function () {
+    $this->artisan('loglens:clear', ['file' => '../.env', '--force' => true])
+        ->expectsOutputToContain('worker.log')
+        ->assertFailed();
+});
+
+it('sets up the settings file and explains how to add a login', function () {
+    $target = config_path('loglens.php');
+    $existed = File::exists($target);
+
+    try {
+        $this->artisan('loglens:install')
+            ->expectsOutputToContain('anyone who has the link')
+            ->expectsOutputToContain('LogLens::auth')
+            ->assertSuccessful();
+
+        expect(File::exists($target))->toBeTrue();
+    } finally {
+        if (!$existed) {
+            File::delete($target);
+        }
+    }
+});
+
+it('shows the page in another language', function () {
+    app('translator')->addLines([
+        'ui.search' => 'Suchen',
+        'ui.all_entries' => 'Alle Einträge',
+        'ui.levels.error' => 'Fehler',
+        'ui.js.live_on' => 'Live ist an.',
+    ], 'de', 'loglens');
+    app()->setLocale('de');
+
+    $this->get('/logs')
+        ->assertOk()
+        ->assertSee('<html lang="de">', false)
+        ->assertSee('Suchen')
+        ->assertSee('Alle Einträge')
+        ->assertSee('Fehler')
+        ->assertSee('Live ist an.')
+        // Text that has no translation falls back to English.
+        ->assertSee('Grouped');
+});

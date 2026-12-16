@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.3.0 — unreleased
+
+Nothing in this release breaks 1.x setups. Links like `?file=laravel.log` still work, and a plain file name still finds a file in a subfolder when only one has that name.
+
+### Added
+- **Subfolders**: files in `storage/logs/daily` and other folders inside `storage/logs` are listed, grouped by folder. Settings: `subfolders`, `subfolder_depth`, `max_files`.
+- **More folders**: the `paths` setting reads other folders too, such as `/var/log/nginx`, each with its own label.
+- **More log formats**, picked from each file's first lines: JSON (Monolog and others), Nginx and Apache access logs, Nginx error logs, Apache error logs, and PHP / PHP-FPM error logs. Add your own with the `formats` setting and `Laxmidhar\LogLens\Formats\LogFormat`.
+- **JSON API**: `api/files`, `api/entries`, `api/entries/{offset}`, `api/groups` and `api/stats`. Settings: `api`, `api_middleware`.
+- `php artisan loglens:install` copies the settings file and explains how to add a login.
+- `php artisan loglens:clear` empties one log file, or all of them with `--all`.
+- All page text can be translated (`lang/en/ui.php`, `lang/en/messages.php`, publish tag `loglens-lang`). The page uses the app's locale.
+- Each entry now has `raw` (its first line as written) and `format` keys.
+
+### Changed
+- Rotated files such as `access.log.1` are listed.
+- "Download these results" writes entries exactly as they were in the file.
+- The clear, download and delete routes also take `?file=`, for files in subfolders. `delete/{file}` became `delete/{file?}`.
+- `LogParser::enrich()` and `LogParser::toText()` hand off to the file's format.
+
 ## 1.2.0 — unreleased
 
 Nothing in this release breaks 1.0 or 1.1 setups. Old links with `?date=` still work and are turned into a from / to range.

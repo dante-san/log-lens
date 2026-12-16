@@ -3,6 +3,8 @@
 namespace Laxmidhar\LogLens;
 
 use Illuminate\Support\ServiceProvider;
+use Laxmidhar\LogLens\Console\ClearCommand;
+use Laxmidhar\LogLens\Console\InstallCommand;
 use Laxmidhar\LogLens\Services\LogParser;
 
 class LogLensServiceProvider extends ServiceProvider
@@ -24,11 +26,18 @@ class LogLensServiceProvider extends ServiceProvider
             'loglens'
         );
 
+        $this->loadTranslationsFrom(__DIR__ . '/../lang', 'loglens');
+
         if (config('loglens.enabled', true)) {
             $this->loadRoutesFrom(__DIR__ . '/../routes/web.php');
         }
 
         if ($this->app->runningInConsole()) {
+            $this->commands([
+                InstallCommand::class,
+                ClearCommand::class,
+            ]);
+
             // Since 1.1 assets are served by the package itself. Publishing them is optional.
             $this->publishes([
                 __DIR__ . '/../public' => public_path('vendor/loglens'),
@@ -41,6 +50,10 @@ class LogLensServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__ . '/../resources/views' => resource_path('views/vendor/loglens'),
             ], 'loglens-views');
+
+            $this->publishes([
+                __DIR__ . '/../lang' => $this->app->langPath('vendor/loglens'),
+            ], 'loglens-lang');
         }
     }
 }

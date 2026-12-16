@@ -1,11 +1,13 @@
 @php
     use Laxmidhar\LogLens\Http\Controllers\AssetController;
+    use Laxmidhar\LogLens\Services\LogFiles;
 
     $fileName = basename($currentFile);
+    $fileId = $fileId ?? $fileName;
     $activeLevel = $filters['level'] ?? 'all';
 @endphp
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 
 <head>
     <meta charset="UTF-8">
@@ -31,7 +33,7 @@
 <body>
     @include('loglens::partials.icons')
 
-    <a class="ll-skip" href="#ll-entries">Skip to log entries</a>
+    <a class="ll-skip" href="#ll-entries">{{ __('loglens::ui.skip') }}</a>
 
     @include('loglens::partials.header')
 
@@ -40,10 +42,9 @@
             <div class="ll-banner ll-banner-warning" role="alert">
                 <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-alert"></use></svg>
                 <div>
-                    <strong>Anyone can open this page.</strong>
-                    This site is running in production and Log Lens has no login set up, so anyone with the link can read,
-                    download and empty your logs.
-                    <a href="https://github.com/dante-san/log-lens#security" target="_blank" rel="noopener">How to add a login</a>
+                    <strong>{{ __('loglens::ui.open_warning_title') }}</strong>
+                    {{ __('loglens::ui.open_warning') }}
+                    <a href="https://github.com/dante-san/log-lens#security" target="_blank" rel="noopener">{{ __('loglens::ui.open_warning_link') }}</a>
                 </div>
             </div>
         @endif
@@ -53,7 +54,7 @@
                 <div class="ll-banner ll-banner-{{ $type }}" role="{{ $type === 'error' ? 'alert' : 'status' }}" data-dismissible>
                     <svg class="ll-icon" aria-hidden="true"><use href="#{{ $icon }}"></use></svg>
                     <div>{{ session($type) }}</div>
-                    <button type="button" class="ll-icon-btn ll-banner-close" data-dismiss aria-label="Close message">
+                    <button type="button" class="ll-icon-btn ll-banner-close" data-dismiss aria-label="{{ __('loglens::ui.close_message') }}">
                         <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-x"></use></svg>
                     </button>
                 </div>
@@ -63,7 +64,7 @@
         @if ($searchError)
             <div class="ll-banner ll-banner-warning" role="alert">
                 <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-alert"></use></svg>
-                <div>{{ $searchError }}</div>
+                <div>{{ __('loglens::messages.pattern_invalid') }}</div>
             </div>
         @endif
 
@@ -74,17 +75,26 @@
                 <div class="ll-panel-heading">
                     <h1 class="ll-panel-title" id="ll-panel-title">
                         <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-file"></use></svg>
+                        @if (($currentFolder ?? '') !== '')
+                            <span class="ll-folder">{{ $currentFolder }} /</span>
+                        @endif
                         <span class="ll-truncate">{{ $fileName }}</span>
+                        @if (isset($format) && $format->name() !== 'laravel')
+                            <span class="ll-format">{{ $format->label() }}</span>
+                        @endif
                     </h1>
                     <p class="ll-panel-meta">
                         @if ($view === 'groups')
-                            <strong>{{ number_format($groupCount) }}</strong> different {{ $groupCount === 1 ? 'message' : 'messages' }}
-                            in <strong>{{ number_format($totalEntries) }}</strong> {{ $totalEntries === 1 ? 'entry' : 'entries' }}
+                            {!! trans_choice('loglens::ui.group_count', $groupCount, ['n' => '<strong>' . number_format($groupCount) . '</strong>']) !!}
+                            {!! trans_choice('loglens::ui.in_entries', $totalEntries, ['n' => '<strong>' . number_format($totalEntries) . '</strong>']) !!}
                         @elseif ($totalEntries > 0)
-                            Showing <strong>{{ number_format($firstItem) }}–{{ number_format($lastItem) }}</strong>
-                            of <strong>{{ number_format($totalEntries) }}</strong> {{ $totalEntries === 1 ? 'entry' : 'entries' }}
+                            {!! __('loglens::ui.showing', [
+                                'range' => '<strong>' . number_format($firstItem) . '–' . number_format($lastItem) . '</strong>',
+                                'total' => '<strong>' . number_format($totalEntries) . '</strong>',
+                            ]) !!}
+                            {{ trans_choice('loglens::ui.entries_word', $totalEntries) }}
                         @else
-                            No entries to show
+                            {{ __('loglens::ui.no_entries') }}
                         @endif
                         @if (isset($fileSizes[$currentFile]))
                             <span aria-hidden="true">·</span> {{ $fileSizes[$currentFile] }}
@@ -95,19 +105,19 @@
                 <div class="ll-panel-actions">
                     @if ($liveInterval > 0 && $hasFiles)
                         <button type="button" class="ll-btn ll-btn-live" data-live aria-pressed="false"
-                            title="Check for new entries every {{ $liveInterval }} seconds">
+                            title="{{ __('loglens::ui.live_title', ['seconds' => $liveInterval]) }}">
                             <span class="ll-live-dot" aria-hidden="true"></span>
-                            <span>Live</span>
+                            <span>{{ __('loglens::ui.live') }}</span>
                         </button>
                     @endif
                     <a class="ll-btn" href="{{ $ui->url() }}">
                         <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-refresh"></use></svg>
-                        <span>Refresh</span>
+                        <span>{{ __('loglens::ui.refresh') }}</span>
                     </a>
                     @if ($hasFiles)
-                        <a class="ll-btn" href="{{ route('loglens.download', ['file' => $fileName]) }}">
+                        <a class="ll-btn" href="{{ LogFiles::route('loglens.download', $fileId) }}">
                             <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-download"></use></svg>
-                            <span>Download</span>
+                            <span>{{ __('loglens::ui.download') }}</span>
                         </a>
                     @endif
                     @include('loglens::partials.more-menu')
@@ -115,40 +125,40 @@
             </div>
 
             <div class="ll-subbar">
-                <nav class="ll-tabs" aria-label="View">
+                <nav class="ll-tabs" aria-label="{{ __('loglens::ui.view_label') }}">
                     <a class="ll-tab" href="{{ $ui->url(['view' => 'entries', 'page' => null]) }}"
                         @if ($view === 'entries') aria-current="page" @endif>
                         <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-list"></use></svg>
-                        All entries
+                        {{ __('loglens::ui.all_entries') }}
                     </a>
                     <a class="ll-tab" href="{{ $ui->url(['view' => 'groups', 'page' => null, 'group' => null]) }}"
                         @if ($view === 'groups') aria-current="page" @endif>
                         <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-layers"></use></svg>
-                        Grouped
+                        {{ __('loglens::ui.grouped') }}
                     </a>
                 </nav>
 
                 @if ($hasFilters)
                     <div class="ll-filter-note">
                         <span>
-                            Showing only
-                            @if ($activeLevel !== 'all') <strong>{{ ucfirst($activeLevel) }}</strong>@endif
-                            @if (($filters['search'] ?? '') !== '') <strong>“{{ $filters['search'] }}”</strong>@if ($filters['regex'] === '1') (pattern)@endif @endif
+                            {{ __('loglens::ui.showing_only') }}
+                            @if ($activeLevel !== 'all') <strong>{{ __('loglens::ui.levels.' . $activeLevel) }}</strong>@endif
+                            @if (($filters['search'] ?? '') !== '') <strong>“{{ $filters['search'] }}”</strong>@if ($filters['regex'] === '1') {{ __('loglens::ui.pattern_note') }}@endif @endif
                             @if ($filters['from'] !== '' || $filters['to'] !== '')
-                                <strong>{{ $filters['from'] !== '' ? str_replace('T', ' ', $filters['from']) : 'start' }}
-                                    – {{ $filters['to'] !== '' ? str_replace('T', ' ', $filters['to']) : 'now' }}</strong>
+                                <strong>{{ $filters['from'] !== '' ? str_replace('T', ' ', $filters['from']) : __('loglens::ui.range_start') }}
+                                    – {{ $filters['to'] !== '' ? str_replace('T', ' ', $filters['to']) : __('loglens::ui.range_now') }}</strong>
                             @endif
-                            @if ($filters['group'] !== '') <strong>one group</strong>@endif
+                            @if ($filters['group'] !== '') <strong>{{ __('loglens::ui.one_group') }}</strong>@endif
                         </span>
-                        <a class="ll-link" href="{{ route('loglens.index', ['file' => $fileName] + ($view === 'groups' ? ['view' => 'groups'] : [])) }}">Clear filters</a>
+                        <a class="ll-link" href="{{ LogFiles::route('loglens.index', $fileId, $view === 'groups' ? ['view' => 'groups'] : []) }}">{{ __('loglens::ui.clear_filters') }}</a>
                     </div>
                 @endif
             </div>
 
             @if ($groupLabel !== null && $view === 'entries')
                 <div class="ll-group-note">
-                    <span>Entries like <code>{{ \Illuminate\Support\Str::limit($groupLabel, 160) }}</code></span>
-                    <a class="ll-link" href="{{ $ui->url(['view' => 'groups', 'group' => null, 'page' => null]) }}">Back to groups</a>
+                    <span>{{ __('loglens::ui.entries_like') }} <code>{{ \Illuminate\Support\Str::limit($groupLabel, 160) }}</code></span>
+                    <a class="ll-link" href="{{ $ui->url(['view' => 'groups', 'group' => null, 'page' => null]) }}">{{ __('loglens::ui.back_to_groups') }}</a>
                 </div>
             @endif
 
@@ -164,7 +174,7 @@
             @if ($view === 'groups')
                 @include('loglens::partials.groups')
             @elseif (count($logEntries) > 0)
-                <ol class="ll-entries" id="ll-entries" aria-label="Log entries, newest first">
+                <ol class="ll-entries" id="ll-entries" aria-label="{{ __('loglens::ui.entries_label') }}">
                     @include('loglens::partials.rows')
                 </ol>
             @else
@@ -179,7 +189,7 @@
         <footer class="ll-footer">
             Log Lens v{{ $version }} ·
             <a class="ll-link" href="https://github.com/dante-san/log-lens" target="_blank" rel="noopener">GitHub</a> ·
-            made by <a class="ll-link" href="https://github.com/dante-san" target="_blank" rel="noopener">Laxmidhar Maharana</a>
+            {{ __('loglens::ui.made_by') }} <a class="ll-link" href="https://github.com/dante-san" target="_blank" rel="noopener">Laxmidhar Maharana</a>
         </footer>
     </main>
 
@@ -189,14 +199,15 @@
     <div class="ll-toasts" id="ll-toasts" role="status" aria-live="polite"></div>
 
     <script type="application/json" id="ll-config">{!! json_encode([
-        'file' => $fileName,
+        'file' => $fileId,
         'entryUrl' => route('loglens.entry'),
         'indexUrl' => route('loglens.index'),
         'tailUrl' => route('loglens.tail'),
         'size' => $fileSize,
         'liveInterval' => $liveInterval,
         'filters' => array_intersect_key($ui->query(), array_flip(['level', 'search', 'regex', 'from', 'to'])),
-    ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) !!}</script>
+        'text' => __('loglens::ui.js'),
+    ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
 </body>
 
 </html>
