@@ -24,9 +24,12 @@ class LogLensServiceProvider extends ServiceProvider
             'loglens'
         );
 
-        $this->loadRoutesFrom(__DIR__ . '/../routes/web.php');
+        if (config('loglens.enabled', true)) {
+            $this->loadRoutesFrom(__DIR__ . '/../routes/web.php');
+        }
 
         if ($this->app->runningInConsole()) {
+            // Since 1.1 assets are served by the package itself. Publishing them is optional.
             $this->publishes([
                 __DIR__ . '/../public' => public_path('vendor/loglens'),
             ], 'loglens-assets');

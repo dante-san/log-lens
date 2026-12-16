@@ -1,0 +1,2 @@
+providers:
+  - Laxmidhar\LogLens\LogLensServiceProvider

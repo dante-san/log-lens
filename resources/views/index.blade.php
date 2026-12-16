@@ -1,672 +1,208 @@
+@php
+    use Laxmidhar\LogLens\Http\Controllers\AssetController;
+
+    $fileName = basename($currentFile);
+    $activeLevel = $filters['level'] ?? 'all';
+
+    // Current filters, used to build every link on the page. Empty values and "all" are left out.
+    $baseQuery = [
+        'file' => $fileName,
+        'level' => $activeLevel,
+        'search' => $filters['search'] ?? '',
+        'date' => $filters['date'] ?? '',
+    ];
+    $pageUrl = function (array $changes = []) use ($baseQuery) {
+        $query = array_filter(
+            array_merge($baseQuery, $changes),
+            fn ($value) => $value !== null && $value !== '' && $value !== 'all' && $value !== 1
+        );
+
+        return route('loglens.index', $query);
+    };
+
+    // Escape text, then wrap each match of the search words in <mark>.
+    $searchTerm = trim((string) ($filters['search'] ?? ''));
+    $highlight = function (string $text) use ($searchTerm) {
+        $safe = e($text);
+        if ($searchTerm === '') {
+            return $safe;
+        }
+
+        return preg_replace('/' . preg_quote(e($searchTerm), '/') . '/iu', '<mark>$0</mark>', $safe) ?? $safe;
+    };
+@endphp
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Laravel Log Lens</title>
-    <link rel="stylesheet" href="{{ asset('vendor/loglens/css/style.css') }}">
-    <link rel="stylesheet" href="{{ asset('vendor/loglens/css/sweetalert2.min.css') }}">
-    <script src="{{ asset('vendor/loglens/js/sweetalert2.min.js') }}"></script>
-    <script src="{{ asset('vendor/loglens/js/lucide.min.js') }}"></script>
-
+    <meta name="robots" content="noindex, nofollow">
+    <title>{{ $fileName }} · Log Lens</title>
+    <link rel="icon" href="{{ AssetController::url('favicon.ico') }}">
+    <script>
+        (function () {
+            var theme = null;
+            try { theme = localStorage.getItem('loglens-theme'); } catch (e) {}
+            if (theme !== 'light' && theme !== 'dark') {
+                theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+            }
+            document.documentElement.setAttribute('data-theme', theme);
+        })();
+    </script>
+    <link rel="stylesheet" href="{{ AssetController::url('loglens.css') }}">
+    <script src="{{ AssetController::url('loglens.js') }}" defer></script>
 </head>
 
 <body>
-    <div class="container">
-        <header>
-            <div class="brand-wrapper">
-                <h1><img src="{{ asset('vendor/loglens/images/logo.png') }}" alt="Logo" class="brand-logo" />Laravel
-                    Log Lens</h1>
-                <div class="brand-ver">
-                    <span class="ver">Version : 1.0.0</span>
-                    <a class="dev" target="_blank" href="https://github.com/dante-san">Laxmidhar Maharana</a>
-                </div>
-            </div>
-            <div class="stats-grid">
-                <div class="stat-card">
-                    <div class="stat-label">Current File</div>
-                    <div class="stat-value">{{ basename($currentFile) }}</div>
-                </div>
-                <div class="stat-card" onclick="toggleFilter('all')" data-filter="all">
-                    <div class="stat-label">Total Entries</div>
-                    <div class="stat-value" id="totalCount">{{ $totalEntries }}</div>
-                </div>
-                <div class="stat-card error" onclick="toggleFilter('error')" data-filter="error">
-                    <div class="stat-label">Errors</div>
-                    <div class="stat-value" style="color: #ff6b6b;">{{ $stats['error'] ?? 0 }}</div>
-                </div>
-                <div class="stat-card warning" onclick="toggleFilter('warning')" data-filter="warning">
-                    <div class="stat-label">Warnings</div>
-                    <div class="stat-value" style="color: #ffd93d;">{{ $stats['warning'] ?? 0 }}</div>
-                </div>
-                <div class="stat-card info" onclick="toggleFilter('info')" data-filter="info">
-                    <div class="stat-label">Infos</div>
-                    <div class="stat-value" style="color: #6bcf7f;">{{ $stats['info'] ?? 0 }}</div>
-                </div>
-                <div class="stat-card debug" onclick="toggleFilter('debug')" data-filter="debug">
-                    <div class="stat-label">Debugs</div>
-                    <div class="stat-value" style="color: #74b9ff;">{{ $stats['debug'] ?? 0 }}</div>
-                </div>
-            </div>
-        </header>
+    @include('loglens::partials.icons')
 
-        @if (session('success'))
-            <div class="alert alert-success">
-                <i data-lucide="check-circle"></i>
-                <span>{{ session('success') }}</span>
-                <button onclick="closeAlert(this)"
-                    style="margin-left: auto; background: none; border: none; color: #6bcf7f; cursor: pointer; font-size: 20px;">&times;</button>
+    <a class="ll-skip" href="#ll-entries">Skip to log entries</a>
+
+    @include('loglens::partials.header')
+
+    <main class="ll-main" id="ll-main">
+        @if ($showProductionWarning)
+            <div class="ll-banner ll-banner-warning" role="alert">
+                <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-alert"></use></svg>
+                <div>
+                    <strong>Anyone can open this page.</strong>
+                    This site is running in production and Log Lens has no login set up, so anyone with the link can read,
+                    download and empty your logs.
+                    <a href="https://github.com/dante-san/log-lens#security" target="_blank" rel="noopener">How to add a login</a>
+                </div>
             </div>
         @endif
 
-        @if (session('error'))
-            <div class="alert alert-error">
-                <i data-lucide="alert-circle"></i>
-                <span>{{ session('error') }}</span>
-                <button onclick="closeAlert(this)"
-                    style="margin-left: auto; background: none; border: none; color: #ff6b6b; cursor: pointer; font-size: 20px;">&times;</button>
-            </div>
-        @endif
-
-        <div class="controls">
-            <div class="control-row">
-                {{-- <div class="file-selector">
-                    <label for="logFile" class="label-proper">
-                        <i data-lucide="folder-open"></i>
-                        <span>Log File</span>
-                    </label>
-                    <select id="logFile" onchange="changeLogFile(this.value)">
-                        @foreach ($logFiles as $file)
-                            <option value="{{ basename($file) }}" {{ $file === $currentFile ? 'selected' : '' }}>
-                                {{ basename($file) }} ({{ $fileSizes[$file] ?? '0 B' }})
-                            </option>
-                        @endforeach
-                    </select>
-                </div> --}}
-
-                <div class="file-selector">
-                    <label for="logFile" class="label-proper">
-                        <i data-lucide="folder-open"></i>
-                        <span>Log File</span>
-                    </label>
-                    <div style="display: flex; gap: 10px; align-items: center;">
-                        <select id="logFile" onchange="changeLogFile(this.value)" style="flex: 1;">
-                            @foreach ($logFiles as $file)
-                                <option value="{{ basename($file) }}" {{ $file === $currentFile ? 'selected' : '' }}>
-                                    {{ basename($file) }} ({{ $fileSizes[$file] ?? '0 B' }})
-                                </option>
-                            @endforeach
-                        </select>
-
-                        <label for="browseFile" class="btn btn-danger"
-                            style="margin: 0; cursor: pointer; padding: 12px 20px;color:white;">
-                            <i data-lucide="upload"></i>
-                            <span>Browse</span>
-                        </label>
-                        <input type="file" id="browseFile" accept=".log" onchange="uploadLogFile(this)"
-                            style="display: none;">
-                    </div>
-                </div>
-
-                <div class="search-box">
-                    <label for="logFile" class="label-proper">
-                        <i data-lucide="search"></i>
-                        <span>Search</span>
-                    </label>
-                    <input type="text" id="searchInput" placeholder="Type..." value="{{ $filters['search'] ?? '' }}"
-                        onkeyup="filterLogs()">
-                </div>
-
-                <div class="search-box" style="max-width: 220px;">
-                    <label for="dateFilter" class="label-proper">
-                        <i data-lucide="calendar-days"></i>
-                        <span>Date</span>
-                    </label>
-                    <input type="date" id="dateFilter" value="{{ $filters['date'] ?? '' }}">
-                </div>
-            </div>
-
-            <div class="control-row">
-                <div class="filter-group">
-                    <button class="filter-btn active" onclick="toggleFilter('all')" data-filter="all">All</button>
-                    <button class="filter-btn error" onclick="toggleFilter('error')" data-filter="error">Errors</button>
-                    <button class="filter-btn warning" onclick="toggleFilter('warning')"
-                        data-filter="warning">Warnings</button>
-                    <button class="filter-btn info" onclick="toggleFilter('info')" data-filter="info">Info</button>
-                    <button class="filter-btn debug" onclick="toggleFilter('debug')"
-                        data-filter="debug">Debug</button>
-                </div>
-                <div class="control-row">
-                    <div class="actions">
-                        <button onclick="location.reload()" class="btn btn-primary">
-                            <i data-lucide="refresh-cw"></i> Refresh
-                        </button>
-                        <button type="button" onclick="applyServerFilters()" class="btn btn-primary">
-                            <i data-lucide="funnel"></i> Apply Filters
-                        </button>
-                        <button type="button" onclick="resetServerFilters()" class="btn btn-success">
-                            <i data-lucide="x"></i> Reset
-                        </button>
-                        <a href="{{ route('loglens.download', ['file' => basename($currentFile)]) }}"
-                            class="btn btn-success">
-                            <i data-lucide="download"></i> Download
-                        </a>
-                        <form id="clearLogForm"
-                            action="{{ route('loglens.clear', ['file' => basename($currentFile)]) }}" method="POST"
-                            style="display: inline;">
-                            @csrf
-                            <button type="button" onclick="confirmClearLog()" class="btn btn-danger">
-                                <i data-lucide="trash-2"></i>
-                                Clear Log
-                            </button>
-                        </form>
-                    </div>
-                    <button class="auto-scroll-toggle label-proper" onclick="toggleAutoScroll()" id="autoScrollBtn">
-                        <i data-lucide="arrow-down"></i>
-                        <span>Auto-scroll: OFF</span>
+        @foreach (['success' => 'll-i-check', 'error' => 'll-i-alert'] as $type => $icon)
+            @if (session($type))
+                <div class="ll-banner ll-banner-{{ $type }}" role="{{ $type === 'error' ? 'alert' : 'status' }}" data-dismissible>
+                    <svg class="ll-icon" aria-hidden="true"><use href="#{{ $icon }}"></use></svg>
+                    <div>{{ session($type) }}</div>
+                    <button type="button" class="ll-icon-btn ll-banner-close" data-dismiss aria-label="Close message">
+                        <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-x"></use></svg>
                     </button>
                 </div>
-            </div>
-        </div>
+            @endif
+        @endforeach
 
-        <div class="log-container">
-            <div class="log-header">
-                <span class="log-title">Log Entries</span>
-                <span class="log-count" id="visibleCount">{{ count($logEntries) }} entries</span>
-            </div>
-            <div class="log-content" id="logContent">
-                @foreach ($logEntries as $entry)
-                    <div class="log-entry {{ strtolower($entry['level']) }}"
-                        data-level="{{ strtolower($entry['level']) }}"
-                        data-message="{{ strtolower($entry['message']) }}"
-                        data-timestamp="{{ $entry['timestamp'] }}"
-                        data-full-message="{{ $entry['message'] }}"
-                        data-context="{{ $entry['context'] }}"
-                        role="button"
-                        tabindex="0"
-                        onclick='openLogModal(this)'
-                        onkeydown="openLogModalOnEnter(event, this)">
-                        <div style="margin-bottom: .3rem">
-                            <span class="log-level {{ strtolower($entry['level']) }}">{{ $entry['level'] }}</span>
-                            <span class="log-timestamp">{{ $entry['timestamp'] }} -
-                                {{ \Carbon\Carbon::parse($entry['timestamp'])->diffForHumans() }}</span>
-                        </div>
-                        <div class="log-message">{{ \Illuminate\Support\Str::limit($entry['message'], 220) }}</div>
-                        @if (!empty($entry['context']))
-                            <div class="log-context">{{ \Illuminate\Support\Str::limit($entry['context'], 220) }}</div>
+        @include('loglens::partials.toolbar')
+
+        <section class="ll-panel" aria-labelledby="ll-panel-title">
+            <div class="ll-panel-head">
+                <div class="ll-panel-heading">
+                    <h1 class="ll-panel-title" id="ll-panel-title">
+                        <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-file"></use></svg>
+                        <span class="ll-truncate">{{ $fileName }}</span>
+                    </h1>
+                    <p class="ll-panel-meta">
+                        @if ($totalEntries > 0)
+                            Showing <strong>{{ number_format($firstItem) }}–{{ number_format($lastItem) }}</strong>
+                            of <strong>{{ number_format($totalEntries) }}</strong> {{ $totalEntries === 1 ? 'entry' : 'entries' }}
+                        @else
+                            No entries to show
                         @endif
-                    </div>
-                @endforeach
-                <div class="empty-state hidden" id="dynamicEmptyState">
-                    <div class="empty-icon">📭</div>
-                    <div class="empty-title">No Logs Found</div>
-                    <div class="empty-message">This log file is empty or doesn't contain any entries yet.</div>
+                        @if (isset($fileSizes[$currentFile]))
+                            <span aria-hidden="true">·</span> {{ $fileSizes[$currentFile] }}
+                        @endif
+                    </p>
+                </div>
+
+                <div class="ll-panel-actions">
+                    <a class="ll-btn" href="{{ $pageUrl(['page' => $currentPage]) }}">
+                        <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-refresh"></use></svg>
+                        <span>Refresh</span>
+                    </a>
+                    @if ($hasFiles)
+                        <a class="ll-btn" href="{{ route('loglens.download', ['file' => $fileName]) }}">
+                            <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-download"></use></svg>
+                            <span>Download</span>
+                        </a>
+                    @endif
+                    @if ($canUpload)
+                        <form class="ll-upload" id="ll-upload-form" method="POST" action="{{ route('loglens.upload') }}"
+                            enctype="multipart/form-data">
+                            @csrf
+                            <label class="ll-btn" for="ll-upload-input">
+                                <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-upload"></use></svg>
+                                <span>Upload</span>
+                            </label>
+                            <input class="ll-visually-hidden" type="file" id="ll-upload-input" name="logFile"
+                                accept=".log,.txt" data-max-kb="{{ $uploadMaxKb }}">
+                            <noscript><button class="ll-btn" type="submit">Send file</button></noscript>
+                        </form>
+                    @endif
+                    @if ($canClear && $hasFiles)
+                        <form id="ll-clear-form" method="POST" action="{{ route('loglens.clear', ['file' => $fileName]) }}">
+                            @csrf
+                            <button type="submit" class="ll-btn ll-btn-danger" data-confirm-clear>
+                                <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-trash"></use></svg>
+                                <span>Empty file</span>
+                            </button>
+                        </form>
+                    @endif
                 </div>
             </div>
-            @if ($totalPages > 1)
-                <div style="display:flex; justify-content:center; gap:10px; padding:20px; background:#1e1e1e;">
-                    @for ($i = 1; $i <= $totalPages; $i++)
-                        <a href="?file={{ urlencode(basename($currentFile)) }}&page={{ $i }}&level={{ urlencode($filters['level'] ?? 'all') }}&search={{ urlencode($filters['search'] ?? '') }}&date={{ urlencode($filters['date'] ?? '') }}"
-                            class="btn {{ $i == $currentPage ? 'btn-primary' : '' }}"
-                            style="padding: 8px 14px;">{{ $i }}</a>
-                    @endfor
+
+            @if ($hasFilters)
+                <div class="ll-filter-note">
+                    <span>
+                        Filtered by
+                        @if ($activeLevel !== 'all') <strong>{{ ucfirst($activeLevel) }}</strong>@endif
+                        @if (($filters['search'] ?? '') !== '') <strong>“{{ $filters['search'] }}”</strong>@endif
+                        @if (($filters['date'] ?? '') !== '') <strong>{{ $filters['date'] }}</strong>@endif
+                    </span>
+                    <a class="ll-link" href="{{ route('loglens.index', ['file' => $fileName]) }}">Clear filters</a>
                 </div>
             @endif
-        </div>
-    </div>
-    <div id="logModal" class="log-modal hidden" aria-hidden="true">
-        <div class="log-modal-overlay" onclick="closeLogModal()"></div>
-        <div class="log-modal-content" role="dialog" aria-modal="true" aria-labelledby="logModalTitle">
-            <div class="log-modal-header">
-                <h3 id="logModalTitle">Log Entry Details</h3>
-                <button type="button" class="btn btn-danger" onclick="closeLogModal()">
-                    <i data-lucide="x"></i>
-                    <span>Close</span>
-                </button>
-            </div>
-            <div class="log-modal-meta">
-                <span id="modalLevel" class="log-level">INFO</span>
-                <span id="modalTimestamp" class="log-timestamp"></span>
-            </div>
-            <div class="log-modal-section">
-                <h4>Message</h4>
-                <pre id="modalMessage" class="log-modal-block"></pre>
-            </div>
-            <div class="log-modal-section">
-                <h4>Context / Stack Trace</h4>
-                <pre id="modalContext" class="log-modal-block"></pre>
-            </div>
-            <div class="log-modal-actions">
-                <button type="button" class="btn btn-primary" onclick="copyModalLog()">
-                    <i data-lucide="copy"></i>
-                    <span>Copy Log</span>
-                </button>
-            </div>
-        </div>
-    </div>
-    <script>
-        let activeFilter = '{{ $filters['level'] ?? 'all' }}';
-        let autoScroll = false;
 
-        function changeLogFile(file) {
-            const params = new URLSearchParams(window.location.search);
-            params.set('file', file);
-            params.set('page', '1');
-            window.location.href = '{{ route('loglens.index') }}?' + params.toString();
-        }
-
-        function applyServerFilters() {
-            const params = new URLSearchParams(window.location.search);
-            const date = document.getElementById('dateFilter').value || '';
-            const search = document.getElementById('searchInput').value || '';
-
-            params.set('file', document.getElementById('logFile').value);
-            params.set('level', activeFilter || 'all');
-            params.set('search', search);
-            params.set('date', date);
-            params.set('page', '1');
-
-            window.location.href = '{{ route('loglens.index') }}?' + params.toString();
-        }
-
-        function resetServerFilters() {
-            const params = new URLSearchParams();
-            params.set('file', document.getElementById('logFile').value);
-            params.set('page', '1');
-            window.location.href = '{{ route('loglens.index') }}?' + params.toString();
-        }
-
-        function toggleFilter(level) {
-            if (!level || typeof level !== 'string') return;
-
-            activeFilter = level;
-
-            document.querySelectorAll('.filter-btn.active')
-                .forEach(el => el.classList.remove('active'));
-            document.querySelectorAll('.stat-card.active')
-                .forEach(el => el.classList.remove('active'));
-
-            document.querySelectorAll(`.filter-btn[data-filter="${level}"]`)
-                .forEach(el => el.classList.add('active'));
-            document.querySelectorAll(`.stat-card[data-filter="${level}"]`)
-                .forEach(el => el.classList.add('active'));
-
-            const visibleCountEl = document.getElementById('visibleCount');
-
-            if (visibleCountEl) {
-                visibleCountEl.classList.remove('error', 'warning', 'info', 'debug', 'all');
-                visibleCountEl.classList.add(level);
-            }
-
-            try {
-                filterLogs();
-            } catch (e) {
-                console.error('filterLogs() failed:', e);
-            }
-
-        }
-
-        // function filterLogs() {
-        //     const searchTerm = document.getElementById('searchInput').value.toLowerCase();
-        //     const entries = document.querySelectorAll('.log-entry');
-        //     let visibleCount = 0;
-
-        //     entries.forEach(entry => {
-        //         const level = entry.dataset.level;
-        //         const message = entry.dataset.message;
-
-        //         let levelMatch = (activeFilter === 'all' || level === activeFilter);
-        //         let searchMatch = (searchTerm === '' || message.includes(searchTerm));
-
-        //         if (levelMatch && searchMatch) {
-        //             entry.classList.remove('hidden');
-        //             visibleCount++;
-        //         } else {
-        //             entry.classList.add('hidden');
-        //         }
-        //     });
-
-        //     document.getElementById('visibleCount').textContent = visibleCount + ' entries';
-
-        //     const emptyState = document.getElementById('dynamicEmptyState');
-        //     console.log(emptyState, visibleCount);
-
-        //     if (emptyState) {
-        //         if (visibleCount === 0) {
-        //             emptyState.classList.remove('hidden');
-        //         } else {
-        //             emptyState.classList.add('hidden');
-        //         }
-        //     }
-        // }
-
-        function toggleAutoScroll() {
-            autoScroll = !autoScroll;
-            const btn = document.getElementById('autoScrollBtn');
-
-            if (autoScroll) {
-                btn.classList.add('active');
-                btn.innerHTML = '<i data-lucide="arrow-down"></i><span>Auto-scroll: ON</span>';
-                scrollToBottom();
-            } else {
-                btn.classList.remove('active');
-                btn.innerHTML = '<i data-lucide="arrow-down"></i><span>Auto-scroll: OFF</span>';
-                scrollToTop();
-            }
-
-            // Re-initialize Lucide icons after changing HTML
-            lucide.createIcons();
-        }
-
-        function scrollToTop() {
-            const logContent = document.getElementById('logContent');
-            logContent.scrollTo({
-                top: 0,
-                behavior: 'smooth'
-            });
-        }
-
-        function scrollToBottom() {
-            const logContent = document.getElementById('logContent');
-            logContent.scrollTo({
-                top: logContent.scrollHeight,
-                behavior: 'smooth'
-            });
-        }
-
-        // Auto-scroll when new content loads
-        window.addEventListener('load', function() {
-            if (autoScroll) {
-                scrollToBottom();
-            }
-        });
-
-        // Keyboard shortcuts
-        document.addEventListener('keydown', function(e) {
-            // Ctrl/Cmd + F to focus search
-            if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
-                e.preventDefault();
-                document.getElementById('searchInput').focus();
-            }
-
-            // Ctrl/Cmd + R to refresh
-            if ((e.ctrlKey || e.metaKey) && e.key === 'r') {
-                e.preventDefault();
-                location.reload();
-            }
-        });
-
-        // Update visible count on page load
-        document.addEventListener('DOMContentLoaded', function() {
-            toggleFilter(activeFilter || 'all');
-        });
-
-        document.addEventListener('DOMContentLoaded', function() {
-            lucide.createIcons();
-        });
-
-        function showGenerateModal() {
-            document.getElementById('generateModal').style.display = 'block';
-            document.getElementById('filename').value = 'test-' + new Date().toISOString().slice(0, 19).replace(/:/g, '-') +
-                '.log';
-
-            // Re-initialize icons in modal
-            setTimeout(() => lucide.createIcons(), 50);
-        }
-
-        function confirmClearLog() {
-            Swal.fire({
-                title: 'Are you sure?',
-                text: "This will permanently clear all logs in this file!",
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonColor: '#ff6b6b',
-                cancelButtonColor: '#333',
-                confirmButtonText: 'Yes, clear it!',
-                cancelButtonText: 'Cancel',
-                background: '#1e1e1e',
-                color: '#e0e0e0',
-                iconColor: '#ffd93d',
-                customClass: {
-                    popup: 'swal-dark-popup',
-                    confirmButton: 'swal-confirm-btn',
-                    cancelButton: 'swal-cancel-btn'
-                }
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    // Show loading while clearing
-                    Swal.fire({
-                        title: 'Clearing logs...',
-                        text: 'Please wait',
-                        allowOutsideClick: false,
-                        background: '#1e1e1e',
-                        color: '#e0e0e0',
-                        didOpen: () => {
-                            Swal.showLoading();
-                        }
-                    });
-
-                    // Submit the form
-                    document.getElementById('clearLogForm').submit();
-                }
-            });
-        }
-
-        function closeAlert(button) {
-            const alert = button.closest('.alert');
-            alert.style.opacity = '0';
-            alert.style.transform = 'translateY(-20px)';
-
-            setTimeout(() => {
-                alert.remove();
-            }, 500);
-        }
-
-        function filterLogs() {
-            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
-            const entries = document.querySelectorAll('.log-entry');
-            let visibleCount = 0;
-
-            entries.forEach(entry => {
-                const level = entry.dataset.level;
-                const message = entry.querySelector('.log-message');
-                const originalText = entry.dataset.originalText || entry.dataset.fullMessage || message.textContent;
-
-                // Store original text
-                if (!entry.dataset.originalText) {
-                    entry.dataset.originalText = originalText;
-                }
-
-                let levelMatch = (activeFilter === 'all' || level === activeFilter);
-                let searchMatch = (searchTerm === '' || originalText.toLowerCase().includes(searchTerm));
-
-                if (levelMatch && searchMatch) {
-                    // Highlight search term
-                    highlightMessage(message, originalText, searchTerm);
-
-                    entry.classList.remove('hidden');
-                    visibleCount++;
-                } else {
-                    entry.classList.add('hidden');
-                }
-            });
-
-            document.getElementById('visibleCount').textContent = visibleCount + ' entries';
-
-            const emptyState = document.getElementById('dynamicEmptyState');
-
-            if (emptyState) {
-                if (visibleCount === 0) {
-                    emptyState.classList.remove('hidden');
-                } else {
-                    emptyState.classList.add('hidden');
-                }
-            }
-        }
-
-        // Auto-close alerts with fade out animation
-        document.addEventListener('DOMContentLoaded', function() {
-            const alerts = document.querySelectorAll('.alert');
-
-            alerts.forEach(alert => {
-                // Start fade out after 5 seconds
-                setTimeout(() => {
-                    alert.style.transition = 'all 0.5s ease-out';
-                    alert.style.opacity = '0';
-                    alert.style.transform = 'translateY(-20px)';
-
-                    setTimeout(() => {
-                        alert.remove();
-                    }, 500);
-                }, 5000);
-            });
-        });
-
-        function uploadLogFile(input) {
-            if (input.files && input.files[0]) {
-                const formData = new FormData();
-                formData.append('logFile', input.files[0]);
-                formData.append('_token', document.querySelector('meta[name="csrf-token"]').content);
-
-                Swal.fire({
-                    title: 'Uploading...',
-                    text: 'Please wait',
-                    allowOutsideClick: false,
-                    background: '#1e1e1e',
-                    color: '#e0e0e0',
-                    didOpen: () => {
-                        Swal.showLoading();
-                    }
-                });
-
-                fetch('{{ route('loglens.upload') }}', {
-                        method: 'POST',
-                        body: formData
-                    })
-                    .then(response => response.json())
-                    .then(data => {
-                        if (data.success) {
-                            window.location.href = '{{ route('loglens.index') }}?file=' + encodeURIComponent(data
-                                .filename);
-                        }
-                    })
-                    .catch(error => {
-                        Swal.fire({
-                            title: 'Error!',
-                            text: 'Failed to upload log file',
-                            icon: 'error',
-                            background: '#1e1e1e',
-                            color: '#e0e0e0'
-                        });
-                    });
-            }
-        }
-
-        function escapeRegExp(value) {
-            return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        }
-
-        function highlightMessage(element, source, term) {
-            element.textContent = '';
-
-            if (!term) {
-                element.textContent = source;
-                return;
-            }
-
-            const regex = new RegExp(`(${escapeRegExp(term)})`, 'ig');
-            let lastIndex = 0;
-            let match = null;
-
-            while ((match = regex.exec(source)) !== null) {
-                if (match.index > lastIndex) {
-                    element.appendChild(document.createTextNode(source.slice(lastIndex, match.index)));
-                }
-
-                const mark = document.createElement('mark');
-                mark.textContent = match[0];
-                element.appendChild(mark);
-                lastIndex = regex.lastIndex;
-            }
-
-            if (lastIndex < source.length) {
-                element.appendChild(document.createTextNode(source.slice(lastIndex)));
-            }
-        }
-
-        function openLogModal(entry) {
-            const modal = document.getElementById('logModal');
-            const level = (entry.dataset.level || 'info').toUpperCase();
-            const timestamp = entry.dataset.timestamp || '';
-            const message = entry.dataset.fullMessage || '';
-            const context = entry.dataset.context || '';
-
-            const levelEl = document.getElementById('modalLevel');
-            levelEl.textContent = level;
-            levelEl.className = 'log-level ' + level.toLowerCase();
-
-            document.getElementById('modalTimestamp').textContent = timestamp;
-            document.getElementById('modalMessage').textContent = message;
-            document.getElementById('modalContext').textContent = context || 'No context available.';
-
-            modal.classList.remove('hidden');
-            modal.setAttribute('aria-hidden', 'false');
-            document.body.classList.add('modal-open');
-            lucide.createIcons();
-        }
-
-        function openLogModalOnEnter(event, entry) {
-            if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                openLogModal(entry);
-            }
-        }
-
-        function closeLogModal() {
-            const modal = document.getElementById('logModal');
-            modal.classList.add('hidden');
-            modal.setAttribute('aria-hidden', 'true');
-            document.body.classList.remove('modal-open');
-        }
-
-        async function copyModalLog() {
-            const level = document.getElementById('modalLevel').textContent;
-            const timestamp = document.getElementById('modalTimestamp').textContent;
-            const message = document.getElementById('modalMessage').textContent;
-            const context = document.getElementById('modalContext').textContent;
-
-            const content = `Level: ${level}\nTimestamp: ${timestamp}\nMessage: ${message}\n\nContext:\n${context}`;
-
-            try {
-                await navigator.clipboard.writeText(content);
-                Swal.fire({
-                    title: 'Copied',
-                    text: 'Log entry copied to clipboard',
-                    icon: 'success',
-                    timer: 1400,
-                    showConfirmButton: false,
-                    background: '#1e1e1e',
-                    color: '#e0e0e0'
-                });
-            } catch (error) {
-                Swal.fire({
-                    title: 'Copy failed',
-                    text: 'Clipboard access is not available.',
-                    icon: 'error',
-                    background: '#1e1e1e',
-                    color: '#e0e0e0'
-                });
-            }
-        }
-
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape') {
-                closeLogModal();
-            }
-        });
-    </script>
+            @if (count($logEntries) > 0)
+                <ol class="ll-entries" id="ll-entries" aria-label="Log entries, newest first">
+                    @foreach ($logEntries as $entry)
+                        @include('loglens::partials.entry', ['entry' => $entry])
+                    @endforeach
+                </ol>
+            @else
+                <div class="ll-empty" id="ll-entries" tabindex="-1">
+                    <svg class="ll-empty-icon" aria-hidden="true"><use href="#ll-i-inbox"></use></svg>
+                    @if (!$hasFiles)
+                        <h2>No log files yet</h2>
+                        <p>Log Lens shows the .log and .txt files in <code>storage/logs</code>. They will show up here as soon as your app writes one.</p>
+                    @elseif ($hasFilters)
+                        <h2>Nothing matches these filters</h2>
+                        <p>Try a different word, level or date.</p>
+                        <a class="ll-btn" href="{{ route('loglens.index', ['file' => $fileName]) }}">Clear filters</a>
+                    @elseif (is_file($currentFile) && filesize($currentFile) > 0)
+                        <h2>No log entries found</h2>
+                        <p>This file has text, but none of its lines start like a Laravel log entry, for example <code>[2026-01-31 14:05:00] local.ERROR: …</code></p>
+                    @else
+                        <h2>This file is empty</h2>
+                        <p>New entries will show up here when your app writes them. Press Refresh to check again.</p>
+                    @endif
+                </div>
+            @endif
+
+            @include('loglens::partials.pagination')
+        </section>
+
+        <footer class="ll-footer">
+            Log Lens v{{ $version }} ·
+            <a class="ll-link" href="https://github.com/dante-san/log-lens" target="_blank" rel="noopener">GitHub</a> ·
+            made by <a class="ll-link" href="https://github.com/dante-san" target="_blank" rel="noopener">Laxmidhar Maharana</a>
+        </footer>
+    </main>
+
+    @include('loglens::partials.detail', ['entry' => $selectedEntry])
+    @include('loglens::partials.dialogs')
+
+    <div class="ll-toasts" id="ll-toasts" role="status" aria-live="polite"></div>
+
+    <script type="application/json" id="ll-config">{!! json_encode([
+        'file' => $fileName,
+        'entryUrl' => route('loglens.entry'),
+        'indexUrl' => route('loglens.index'),
+    ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) !!}</script>
 </body>
 
 </html>

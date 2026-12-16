@@ -1,8 +1,14 @@
 {
     "name": "laxmidhar/log-lens",
-    "description": "A beautiful, scalable Laravel log viewer package",
+    "description": "A fast, good-looking log viewer for Laravel. One page, no database, no build step.",
+    "keywords": ["laravel", "logs", "log viewer", "log-viewer", "monolog", "debugging", "stack trace"],
     "type": "library",
     "license": "MIT",
+    "homepage": "https://github.com/dante-san/log-lens",
+    "support": {
+        "issues": "https://github.com/dante-san/log-lens/issues",
+        "source": "https://github.com/dante-san/log-lens"
+    },
     "authors": [
         {
             "name": "Laxmidhar Maharana",
@@ -12,12 +18,24 @@
     ],
     "require": {
         "php": "^8.1",
-        "illuminate/support": "^10.0|^11.0|^12.0"
+        "illuminate/support": "^10.0|^11.0|^12.0|^13.0"
+    },
+    "require-dev": {
+        "orchestra/testbench": "^8.0|^9.0|^10.0|^11.0",
+        "pestphp/pest": "^2.34|^3.0|^4.0"
     },
     "autoload": {
         "psr-4": {
             "Laxmidhar\\LogLens\\": "src/"
         }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Laxmidhar\\LogLens\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "pest"
     },
     "extra": {
         "laravel": {
@@ -26,6 +44,10 @@
             ]
         }
     },
-    "minimum-stability": "dev",
-    "prefer-stable": true
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    }
 }
