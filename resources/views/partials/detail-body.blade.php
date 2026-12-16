@@ -1,0 +1,97 @@
+@php
+    use Laxmidhar\LogLens\Support\Editor;
+
+    $jsonFlags = JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
+    try {
+        $relative = \Carbon\Carbon::parse($entry['timestamp'])->diffForHumans();
+    } catch (\Throwable $e) {
+        $relative = '';
+    }
+    $frames = $entry['frames'] ?? [];
+
+    // Runs of vendor frames are folded together so your own code stands out.
+    $blocks = [];
+    foreach ($frames as $frame) {
+        $last = array_key_last($blocks);
+        if ($frame['vendor'] && $last !== null && $blocks[$last]['vendor']) {
+            $blocks[$last]['frames'][] = $frame;
+        } else {
+            $blocks[] = ['vendor' => $frame['vendor'], 'frames' => [$frame]];
+        }
+    }
+    $appFrames = count(array_filter($frames, fn ($f) => !$f['vendor']));
+@endphp
+<div class="ll-copy-source" hidden>
+    <span data-field="timestamp">{{ $entry['timestamp'] }}</span>
+    <span data-field="env">{{ $entry['env'] ?? '' }}</span>
+    <span data-field="level">{{ $entry['level'] }}</span>
+</div>
+
+<dl class="ll-meta">
+    <div><dt>Time</dt><dd>{{ $entry['timestamp'] }} <span class="ll-muted">{{ $relative }}</span></dd></div>
+    @if (!empty($entry['env']))
+        <div><dt>Environment</dt><dd>{{ $entry['env'] }}</dd></div>
+    @endif
+    <div><dt>File</dt><dd>{{ basename($currentFile) }}</dd></div>
+</dl>
+
+@if (!empty($entry['exception']))
+    @php $excUrl = Editor::url($entry['exception']['file'], $entry['exception']['line']); @endphp
+    <section class="ll-exception">
+        <div class="ll-exception-class">{{ $entry['exception']['class'] }}</div>
+        <div class="ll-exception-where">
+            @if ($excUrl)
+                <a class="ll-link" href="{{ $excUrl }}" title="Open in your editor">{{ Editor::shortPath($entry['exception']['file']) }}:{{ $entry['exception']['line'] }}</a>
+            @else
+                {{ Editor::shortPath($entry['exception']['file']) }}:{{ $entry['exception']['line'] }}
+            @endif
+        </div>
+    </section>
+@endif
+
+<section class="ll-detail-section">
+    <h3>Message</h3>
+    <pre class="ll-code" data-field="text">{{ $entry['text'] ?? $entry['message'] }}</pre>
+</section>
+
+@if (!empty($entry['extra']))
+    <section class="ll-detail-section">
+        <h3>Details</h3>
+        <pre class="ll-code" data-field="extra">{{ json_encode($entry['extra'], $jsonFlags) }}</pre>
+    </section>
+@endif
+
+@if (count($frames) > 0)
+    <section class="ll-detail-section">
+        <h3>Stack trace <span class="ll-muted">· {{ count($frames) }} {{ count($frames) === 1 ? 'step' : 'steps' }}, {{ $appFrames }} in your code</span></h3>
+        <ol class="ll-frames">
+            @foreach ($blocks as $block)
+                @if ($block['vendor'] && count($block['frames']) > 1)
+                    <li class="ll-frame-fold">
+                        <details>
+                            <summary>{{ count($block['frames']) }} steps in vendor packages</summary>
+                            <ol class="ll-frames">
+                                @foreach ($block['frames'] as $frame)
+                                    @include('loglens::partials.frame', ['frame' => $frame])
+                                @endforeach
+                            </ol>
+                        </details>
+                    </li>
+                @else
+                    @foreach ($block['frames'] as $frame)
+                        @include('loglens::partials.frame', ['frame' => $frame])
+                    @endforeach
+                @endif
+            @endforeach
+        </ol>
+        <details class="ll-raw">
+            <summary>Show as plain text</summary>
+            <pre class="ll-code ll-code-trace" data-field="trace">{{ $entry['trace'] }}</pre>
+        </details>
+    </section>
+@elseif (!empty($entry['trace']))
+    <section class="ll-detail-section">
+        <h3>More lines</h3>
+        <pre class="ll-code ll-code-trace" data-field="trace">{{ $entry['trace'] }}</pre>
+    </section>
+@endif

@@ -3,33 +3,6 @@
 
     $fileName = basename($currentFile);
     $activeLevel = $filters['level'] ?? 'all';
-
-    // Current filters, used to build every link on the page. Empty values and "all" are left out.
-    $baseQuery = [
-        'file' => $fileName,
-        'level' => $activeLevel,
-        'search' => $filters['search'] ?? '',
-        'date' => $filters['date'] ?? '',
-    ];
-    $pageUrl = function (array $changes = []) use ($baseQuery) {
-        $query = array_filter(
-            array_merge($baseQuery, $changes),
-            fn ($value) => $value !== null && $value !== '' && $value !== 'all' && $value !== 1
-        );
-
-        return route('loglens.index', $query);
-    };
-
-    // Escape text, then wrap each match of the search words in <mark>.
-    $searchTerm = trim((string) ($filters['search'] ?? ''));
-    $highlight = function (string $text) use ($searchTerm) {
-        $safe = e($text);
-        if ($searchTerm === '') {
-            return $safe;
-        }
-
-        return preg_replace('/' . preg_quote(e($searchTerm), '/') . '/iu', '<mark>$0</mark>', $safe) ?? $safe;
-    };
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -87,6 +60,13 @@
             @endif
         @endforeach
 
+        @if ($searchError)
+            <div class="ll-banner ll-banner-warning" role="alert">
+                <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-alert"></use></svg>
+                <div>{{ $searchError }}</div>
+            </div>
+        @endif
+
         @include('loglens::partials.toolbar')
 
         <section class="ll-panel" aria-labelledby="ll-panel-title">
@@ -97,7 +77,10 @@
                         <span class="ll-truncate">{{ $fileName }}</span>
                     </h1>
                     <p class="ll-panel-meta">
-                        @if ($totalEntries > 0)
+                        @if ($view === 'groups')
+                            <strong>{{ number_format($groupCount) }}</strong> different {{ $groupCount === 1 ? 'message' : 'messages' }}
+                            in <strong>{{ number_format($totalEntries) }}</strong> {{ $totalEntries === 1 ? 'entry' : 'entries' }}
+                        @elseif ($totalEntries > 0)
                             Showing <strong>{{ number_format($firstItem) }}–{{ number_format($lastItem) }}</strong>
                             of <strong>{{ number_format($totalEntries) }}</strong> {{ $totalEntries === 1 ? 'entry' : 'entries' }}
                         @else
@@ -110,7 +93,14 @@
                 </div>
 
                 <div class="ll-panel-actions">
-                    <a class="ll-btn" href="{{ $pageUrl(['page' => $currentPage]) }}">
+                    @if ($liveInterval > 0 && $hasFiles)
+                        <button type="button" class="ll-btn ll-btn-live" data-live aria-pressed="false"
+                            title="Check for new entries every {{ $liveInterval }} seconds">
+                            <span class="ll-live-dot" aria-hidden="true"></span>
+                            <span>Live</span>
+                        </button>
+                    @endif
+                    <a class="ll-btn" href="{{ $ui->url() }}">
                         <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-refresh"></use></svg>
                         <span>Refresh</span>
                     </a>
@@ -120,70 +110,70 @@
                             <span>Download</span>
                         </a>
                     @endif
-                    @if ($canUpload)
-                        <form class="ll-upload" id="ll-upload-form" method="POST" action="{{ route('loglens.upload') }}"
-                            enctype="multipart/form-data">
-                            @csrf
-                            <label class="ll-btn" for="ll-upload-input">
-                                <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-upload"></use></svg>
-                                <span>Upload</span>
-                            </label>
-                            <input class="ll-visually-hidden" type="file" id="ll-upload-input" name="logFile"
-                                accept=".log,.txt" data-max-kb="{{ $uploadMaxKb }}">
-                            <noscript><button class="ll-btn" type="submit">Send file</button></noscript>
-                        </form>
-                    @endif
-                    @if ($canClear && $hasFiles)
-                        <form id="ll-clear-form" method="POST" action="{{ route('loglens.clear', ['file' => $fileName]) }}">
-                            @csrf
-                            <button type="submit" class="ll-btn ll-btn-danger" data-confirm-clear>
-                                <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-trash"></use></svg>
-                                <span>Empty file</span>
-                            </button>
-                        </form>
-                    @endif
+                    @include('loglens::partials.more-menu')
                 </div>
             </div>
 
-            @if ($hasFilters)
-                <div class="ll-filter-note">
-                    <span>
-                        Filtered by
-                        @if ($activeLevel !== 'all') <strong>{{ ucfirst($activeLevel) }}</strong>@endif
-                        @if (($filters['search'] ?? '') !== '') <strong>“{{ $filters['search'] }}”</strong>@endif
-                        @if (($filters['date'] ?? '') !== '') <strong>{{ $filters['date'] }}</strong>@endif
-                    </span>
-                    <a class="ll-link" href="{{ route('loglens.index', ['file' => $fileName]) }}">Clear filters</a>
+            <div class="ll-subbar">
+                <nav class="ll-tabs" aria-label="View">
+                    <a class="ll-tab" href="{{ $ui->url(['view' => 'entries', 'page' => null]) }}"
+                        @if ($view === 'entries') aria-current="page" @endif>
+                        <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-list"></use></svg>
+                        All entries
+                    </a>
+                    <a class="ll-tab" href="{{ $ui->url(['view' => 'groups', 'page' => null, 'group' => null]) }}"
+                        @if ($view === 'groups') aria-current="page" @endif>
+                        <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-layers"></use></svg>
+                        Grouped
+                    </a>
+                </nav>
+
+                @if ($hasFilters)
+                    <div class="ll-filter-note">
+                        <span>
+                            Showing only
+                            @if ($activeLevel !== 'all') <strong>{{ ucfirst($activeLevel) }}</strong>@endif
+                            @if (($filters['search'] ?? '') !== '') <strong>“{{ $filters['search'] }}”</strong>@if ($filters['regex'] === '1') (pattern)@endif @endif
+                            @if ($filters['from'] !== '' || $filters['to'] !== '')
+                                <strong>{{ $filters['from'] !== '' ? str_replace('T', ' ', $filters['from']) : 'start' }}
+                                    – {{ $filters['to'] !== '' ? str_replace('T', ' ', $filters['to']) : 'now' }}</strong>
+                            @endif
+                            @if ($filters['group'] !== '') <strong>one group</strong>@endif
+                        </span>
+                        <a class="ll-link" href="{{ route('loglens.index', ['file' => $fileName] + ($view === 'groups' ? ['view' => 'groups'] : [])) }}">Clear filters</a>
+                    </div>
+                @endif
+            </div>
+
+            @if ($groupLabel !== null && $view === 'entries')
+                <div class="ll-group-note">
+                    <span>Entries like <code>{{ \Illuminate\Support\Str::limit($groupLabel, 160) }}</code></span>
+                    <a class="ll-link" href="{{ $ui->url(['view' => 'groups', 'group' => null, 'page' => null]) }}">Back to groups</a>
                 </div>
             @endif
 
-            @if (count($logEntries) > 0)
+            @include('loglens::partials.timeline')
+
+            <div class="ll-live-pill" data-live-pill hidden>
+                <button type="button" class="ll-btn ll-btn-primary" data-live-show>
+                    <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-chevron-up"></use></svg>
+                    <span data-live-text></span>
+                </button>
+            </div>
+
+            @if ($view === 'groups')
+                @include('loglens::partials.groups')
+            @elseif (count($logEntries) > 0)
                 <ol class="ll-entries" id="ll-entries" aria-label="Log entries, newest first">
-                    @foreach ($logEntries as $entry)
-                        @include('loglens::partials.entry', ['entry' => $entry])
-                    @endforeach
+                    @include('loglens::partials.rows')
                 </ol>
             @else
-                <div class="ll-empty" id="ll-entries" tabindex="-1">
-                    <svg class="ll-empty-icon" aria-hidden="true"><use href="#ll-i-inbox"></use></svg>
-                    @if (!$hasFiles)
-                        <h2>No log files yet</h2>
-                        <p>Log Lens shows the .log and .txt files in <code>storage/logs</code>. They will show up here as soon as your app writes one.</p>
-                    @elseif ($hasFilters)
-                        <h2>Nothing matches these filters</h2>
-                        <p>Try a different word, level or date.</p>
-                        <a class="ll-btn" href="{{ route('loglens.index', ['file' => $fileName]) }}">Clear filters</a>
-                    @elseif (is_file($currentFile) && filesize($currentFile) > 0)
-                        <h2>No log entries found</h2>
-                        <p>This file has text, but none of its lines start like a Laravel log entry, for example <code>[2026-01-31 14:05:00] local.ERROR: …</code></p>
-                    @else
-                        <h2>This file is empty</h2>
-                        <p>New entries will show up here when your app writes them. Press Refresh to check again.</p>
-                    @endif
-                </div>
+                @include('loglens::partials.empty')
             @endif
 
-            @include('loglens::partials.pagination')
+            @if ($view === 'entries')
+                @include('loglens::partials.pagination')
+            @endif
         </section>
 
         <footer class="ll-footer">
@@ -202,6 +192,10 @@
         'file' => $fileName,
         'entryUrl' => route('loglens.entry'),
         'indexUrl' => route('loglens.index'),
+        'tailUrl' => route('loglens.tail'),
+        'size' => $fileSize,
+        'liveInterval' => $liveInterval,
+        'filters' => array_intersect_key($ui->query(), array_flip(['level', 'search', 'regex', 'from', 'to'])),
     ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) !!}</script>
 </body>
 

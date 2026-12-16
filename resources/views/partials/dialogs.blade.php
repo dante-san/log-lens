@@ -1,11 +1,26 @@
 @if ($canClear && $hasFiles)
-    <dialog class="ll-modal" id="ll-confirm-clear" aria-labelledby="ll-confirm-title" aria-describedby="ll-confirm-text">
+    <dialog class="ll-modal" id="ll-confirm-clear" aria-labelledby="ll-confirm-clear-title" aria-describedby="ll-confirm-clear-text"
+        data-form="ll-clear-form">
         <form method="dialog" class="ll-modal-inner">
-            <h2 id="ll-confirm-title">Empty this log file?</h2>
-            <p id="ll-confirm-text">Every entry in <strong>{{ basename($currentFile) }}</strong> will be deleted. This can't be undone. Download the file first if you may need it.</p>
+            <h2 id="ll-confirm-clear-title">Empty this log file?</h2>
+            <p id="ll-confirm-clear-text">Every entry in <strong>{{ basename($currentFile) }}</strong> will be deleted. The file itself stays. This can't be undone, so download it first if you may need it.</p>
             <div class="ll-modal-actions">
                 <button class="ll-btn" value="cancel" autofocus>Cancel</button>
                 <button class="ll-btn ll-btn-danger" value="confirm">Empty file</button>
+            </div>
+        </form>
+    </dialog>
+@endif
+
+@if (($canDelete ?? false) && $hasFiles)
+    <dialog class="ll-modal" id="ll-confirm-delete" aria-labelledby="ll-confirm-delete-title" aria-describedby="ll-confirm-delete-text"
+        data-form="ll-delete-form">
+        <form method="dialog" class="ll-modal-inner">
+            <h2 id="ll-confirm-delete-title">Delete this log file?</h2>
+            <p id="ll-confirm-delete-text"><strong>{{ basename($currentFile) }}</strong> will be removed from <code>storage/logs</code>. This can't be undone, so download it first if you may need it.</p>
+            <div class="ll-modal-actions">
+                <button class="ll-btn" value="cancel" autofocus>Cancel</button>
+                <button class="ll-btn ll-btn-danger" value="confirm">Delete file</button>
             </div>
         </form>
     </dialog>
@@ -20,6 +35,8 @@
             <div><dt><kbd class="ll-kbd">Enter</kbd></dt><dd>Open entry</dd></div>
             <div><dt><kbd class="ll-kbd">Esc</kbd></dt><dd>Close</dd></div>
             <div><dt><kbd class="ll-kbd">[</kbd> <kbd class="ll-kbd">]</kbd></dt><dd>Newer / older page</dd></div>
+            <div><dt><kbd class="ll-kbd">g</kbd></dt><dd>Switch between all entries and grouped</dd></div>
+            <div><dt><kbd class="ll-kbd">l</kbd></dt><dd>Turn Live on or off</dd></div>
             <div><dt><kbd class="ll-kbd">t</kbd></dt><dd>Switch light / dark</dd></div>
             <div><dt><kbd class="ll-kbd">?</kbd></dt><dd>Show this list</dd></div>
         </dl>

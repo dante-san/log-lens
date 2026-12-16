@@ -8,6 +8,7 @@ class DisabledTest extends TestCase
 {
     protected function defineEnvironment($app)
     {
+        parent::defineEnvironment($app);
         $app['config']->set('loglens.enabled', false);
     }
 

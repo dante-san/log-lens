@@ -22,17 +22,36 @@
                     aria-describedby="ll-search-hint">
                 <kbd class="ll-kbd" aria-hidden="true">/</kbd>
             </div>
-            <span class="ll-visually-hidden" id="ll-search-hint">Press Enter to search.</span>
+            <div class="ll-field-hint">
+                <span id="ll-search-hint">
+                    @if (($filters['regex'] ?? '') === '1')
+                        Searching with a pattern, for example <code>timeout|refused</code>.
+                    @else
+                        All words must match. <code>-word</code> leaves out, <code>"two words"</code> matches exactly.
+                    @endif
+                </span>
+                <label class="ll-check">
+                    <input type="checkbox" name="regex" value="1" @checked(($filters['regex'] ?? '') === '1')>
+                    Pattern
+                </label>
+            </div>
         </div>
 
-        <div class="ll-field ll-field-date">
-            <label for="ll-date">Date</label>
-            <input type="date" id="ll-date" name="date" value="{{ $filters['date'] ?? '' }}" data-autosubmit>
+        <div class="ll-field ll-field-time">
+            <label for="ll-from">From</label>
+            <input type="datetime-local" id="ll-from" name="from" value="{{ $filters['from'] ?? '' }}" data-autosubmit>
         </div>
 
-        @if (($filters['level'] ?? 'all') !== 'all')
-            <input type="hidden" name="level" value="{{ $filters['level'] }}">
-        @endif
+        <div class="ll-field ll-field-time">
+            <label for="ll-to">To</label>
+            <input type="datetime-local" id="ll-to" name="to" value="{{ $filters['to'] ?? '' }}" data-autosubmit>
+        </div>
+
+        @foreach (['level' => $filters['level'] ?? 'all', 'view' => $view, 'group' => $filters['group'] ?? ''] as $name => $value)
+            @if ($value !== '' && $value !== 'all' && $value !== 'entries')
+                <input type="hidden" name="{{ $name }}" value="{{ $value }}">
+            @endif
+        @endforeach
 
         <div class="ll-field ll-field-submit">
             <button type="submit" class="ll-btn ll-btn-primary">
@@ -43,14 +62,14 @@
     </form>
 
     <nav class="ll-levels" aria-label="Show entries by level">
-        <a class="ll-chip" href="{{ $pageUrl(['level' => 'all', 'page' => null]) }}"
+        <a class="ll-chip" href="{{ $ui->url(['level' => 'all', 'page' => null]) }}"
             @if ($activeLevel === 'all') aria-current="true" @endif>
             All <span class="ll-chip-count">{{ number_format($fileTotal) }}</span>
         </a>
         @foreach ($levels as $level)
             @php $count = $stats[$level] ?? 0; @endphp
             @if ($count > 0 || in_array($level, ['error', 'warning', 'info', 'debug'], true) || $activeLevel === $level)
-                <a class="ll-chip ll-chip-{{ $level }}" href="{{ $pageUrl(['level' => $level, 'page' => null]) }}"
+                <a class="ll-chip ll-chip-{{ $level }}" href="{{ $ui->url(['level' => $level, 'page' => null]) }}"
                     @if ($activeLevel === $level) aria-current="true" @endif>
                     <span class="ll-dot" aria-hidden="true"></span>
                     {{ ucfirst($level) }}

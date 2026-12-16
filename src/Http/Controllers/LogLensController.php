@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Validation\ValidationException;
 use Laxmidhar\LogLens\LogLens;
 use Laxmidhar\LogLens\Services\LogParser;
+use Laxmidhar\LogLens\Support\ViewState;
 
 class LogLensController extends Controller
 {
@@ -36,13 +37,15 @@ class LogLensController extends Controller
         }
 
         $page = max(1, (int) $request->query('page', 1));
-        $filters = [
-            'level' => strtolower((string) $request->query('level', 'all')) ?: 'all',
-            'search' => (string) $request->query('search', ''),
-            'date' => (string) $request->query('date', ''),
-        ];
+        $filters = $this->filtersFrom($request);
+        $view = $request->query('view') === 'groups' ? 'groups' : 'entries';
 
-        $result = $this->parser->parse($currentFile, $filters, $page, $this->maxEntries);
+        $result = $this->parser->parse(
+            $currentFile,
+            $filters + ['groups' => $view === 'groups'],
+            $view === 'groups' ? 1 : $page,
+            $this->maxEntries
+        );
         $stats = $this->parser->stats($currentFile);
 
         $selectedEntry = null;
@@ -52,6 +55,20 @@ class LogLensController extends Controller
 
         $total = (int) ($result['total'] ?? 0);
         $currentPage = (int) $result['current_page'];
+
+        $ui = new ViewState([
+            'file' => basename($currentFile),
+            'view' => $view,
+            'level' => $filters['level'],
+            'search' => $filters['search'],
+            'regex' => $filters['regex'],
+            'from' => $filters['from'],
+            'to' => $filters['to'],
+            'group' => $filters['group'],
+            'page' => $currentPage,
+        ]);
+
+        $liveInterval = max(0, (int) config('loglens.live_interval', 5));
 
         return view('loglens::index', [
             // Variables from 1.0, kept for views published from that version.
@@ -73,7 +90,7 @@ class LogLensController extends Controller
             'lastItem' => min($total, $currentPage * $this->maxEntries),
             'fileTotal' => array_sum($stats),
             'hasFiles' => !empty($logFiles),
-            'hasFilters' => $filters['level'] !== 'all' || $filters['search'] !== '' || $filters['date'] !== '',
+            'hasFilters' => $this->hasFilters($filters),
             'selectedEntry' => $selectedEntry,
             'canUpload' => (bool) config('loglens.allow_upload', true),
             'canClear' => (bool) config('loglens.allow_clear', true),
@@ -81,11 +98,25 @@ class LogLensController extends Controller
             'showProductionWarning' => (bool) config('loglens.production_warning', true)
                 && app()->environment('production')
                 && !LogLens::isProtected(),
+
+            // Added in 1.2.
+            'ui' => $ui,
+            'view' => $view,
+            'groups' => $result['groups'] ?? [],
+            'groupCount' => (int) ($result['group_count'] ?? 0),
+            'otherGroups' => (int) ($result['other_groups'] ?? 0),
+            'timeline' => $result['timeline'] ?? ['unit' => 'hour', 'buckets' => [], 'max' => 0],
+            'searchError' => $result['error'] ?? null,
+            'canDelete' => $this->canDelete(),
+            'fileSize' => is_file($currentFile) ? (int) filesize($currentFile) : 0,
+            'liveInterval' => ($view === 'entries' && $currentPage === 1) ? $liveInterval : 0,
+            'groupLabel' => $filters['group'] !== '' && isset($result['entries'][0])
+                ? $result['entries'][0]['text'] : null,
         ]);
     }
 
     /**
-     * One full entry as JSON, used by the detail panel.
+     * One full entry as JSON, used by the detail panel. "html" holds the panel body.
      */
     public function entry(Request $request)
     {
@@ -102,7 +133,48 @@ class LogLensController extends Controller
 
         $entry['relative'] = $this->relativeTime($entry['timestamp']);
 
-        return response()->json(['entry' => $entry]);
+        return response()->json([
+            'entry' => $entry,
+            'html' => view('loglens::partials.detail-body', [
+                'entry' => $entry,
+                'currentFile' => $file,
+            ])->render(),
+        ]);
+    }
+
+    /**
+     * Entries written since the page loaded, for Live mode.
+     */
+    public function tail(Request $request)
+    {
+        $file = $this->resolveFile($request->query('file'));
+        $after = (string) $request->query('after', '');
+
+        if ($file === null || !ctype_digit($after)) {
+            return response()->json(['message' => 'This file could not be found.'], 404);
+        }
+
+        $filters = $this->filtersFrom($request);
+        $result = $this->parser->tail($file, (int) $after, $filters);
+
+        $ui = new ViewState([
+            'file' => basename($file),
+            'level' => $filters['level'],
+            'search' => $filters['search'],
+            'regex' => $filters['regex'],
+            'from' => $filters['from'],
+            'to' => $filters['to'],
+        ]);
+
+        return response()->json([
+            'count' => $result['count'],
+            'size' => $result['size'],
+            'reset' => $result['reset'],
+            'html' => $result['entries'] === [] ? '' : view('loglens::partials.rows', [
+                'logEntries' => $result['entries'],
+                'ui' => $ui,
+            ])->render(),
+        ]);
     }
 
     public function clear(Request $request, $file = null)
@@ -121,15 +193,40 @@ class LogLensController extends Controller
         return redirect()->route('loglens.index')->with('error', 'Log file not found!');
     }
 
-    public function download($file = null)
+    public function delete(Request $request, $file)
     {
-        $filePath = $this->resolveFile($file ?? 'laravel.log');
+        abort_unless($this->canDelete(), 403, 'Deleting log files is turned off.');
 
-        if ($filePath !== null) {
-            return response()->download($filePath);
+        $filePath = $this->resolveFile($file);
+
+        if ($filePath !== null && File::delete($filePath)) {
+            return redirect()->route('loglens.index')->with('success', basename($filePath) . ' was deleted.');
         }
 
         return redirect()->route('loglens.index')->with('error', 'Log file not found!');
+    }
+
+    public function download(Request $request, $file = null)
+    {
+        $filePath = $this->resolveFile($file ?? 'laravel.log');
+
+        if ($filePath === null) {
+            return redirect()->route('loglens.index')->with('error', 'Log file not found!');
+        }
+
+        $filters = $this->filtersFrom($request);
+        if (!$this->hasFilters($filters)) {
+            return response()->download($filePath);
+        }
+
+        // Only the entries that match the filters on screen.
+        $name = pathinfo($filePath, PATHINFO_FILENAME) . '-filtered.log';
+
+        return response()->streamDownload(function () use ($filePath, $filters) {
+            foreach ($this->parser->matching($filePath, $filters) as $entry) {
+                echo $this->parser->toText($entry);
+            }
+        }, $name, ['Content-Type' => 'text/plain; charset=UTF-8']);
     }
 
     public function upload(Request $request)
@@ -165,6 +262,58 @@ class LogLensController extends Controller
             'filename' => $filename,
             'message' => $message,
         ]);
+    }
+
+    /**
+     * Filters from the address. "date" (from 1.0) becomes a from/to range for the whole day.
+     *
+     * @return array{level:string, search:string, regex:string, date:string, from:string, to:string, group:string}
+     */
+    private function filtersFrom(Request $request): array
+    {
+        $date = (string) $request->query('date', '');
+        $from = (string) $request->query('from', '');
+        $to = (string) $request->query('to', '');
+
+        if ($date !== '' && $from === '' && $to === '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            $from = $date . 'T00:00';
+            $to = $date . 'T23:59';
+        }
+
+        return [
+            'level' => strtolower((string) $request->query('level', 'all')) ?: 'all',
+            'search' => (string) $request->query('search', ''),
+            'regex' => $request->query('regex') === '1' ? '1' : '',
+            'date' => $date,
+            'from' => $this->cleanTime($from),
+            'to' => $this->cleanTime($to),
+            'group' => preg_match('/^[a-f0-9]{12}$/', (string) $request->query('group', '')) ? (string) $request->query('group') : '',
+        ];
+    }
+
+    private function cleanTime(string $value): string
+    {
+        return preg_match('/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/', $value) ? $value : '';
+    }
+
+    /**
+     * @param array<string, string> $filters
+     */
+    private function hasFilters(array $filters): bool
+    {
+        return $filters['level'] !== 'all'
+            || $filters['search'] !== ''
+            || $filters['date'] !== ''
+            || ($filters['from'] ?? '') !== ''
+            || ($filters['to'] ?? '') !== ''
+            || ($filters['group'] ?? '') !== '';
+    }
+
+    private function canDelete(): bool
+    {
+        $setting = config('loglens.allow_delete');
+
+        return (bool) ($setting ?? config('loglens.allow_clear', true));
     }
 
     private function logsPath(): string

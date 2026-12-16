@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.2.0 — unreleased
+
+Nothing in this release breaks 1.0 or 1.1 setups. Old links with `?date=` still work and are turned into a from / to range.
+
+### Added
+- **Grouped view**: entries with the same message (numbers, ids and quoted values left out) are counted together, with first and last time seen. Click a group to see its entries.
+- **Timeline**: a bar chart of entries per hour, 6 hours, day or month, split into errors, warnings and the rest. Click a bar to see only that time.
+- **Live**: turn it on and new entries show up at the top without reloading. Follows the current level and search. `GET {prefix}/tail` returns them.
+- **Stack trace view**: each step on its own line, your own code marked, vendor steps folded together.
+- **Open in editor** links for the exception and every stack step (`editor` setting: phpstorm, vscode, cursor, sublime, zed and more), with path mapping for Docker and remote servers.
+- Search: all words must match, `-word` leaves entries out, `"two words"` matches exactly, and a Pattern box for regular expressions. A broken pattern shows a message instead of an error page.
+- From and To time filters, in place of the single date box.
+- Download only the entries that match your filters (More → Download these results).
+- Delete a log file (More → Delete file), with a confirm step. Follows `allow_clear` unless `allow_delete` is set.
+- Shortcuts: `g` switches between all entries and grouped, `l` turns Live on or off.
+- Settings: `allow_delete`, `editor`, `editor_remote_path`, `editor_local_path`, `live_interval`.
+
+### Changed
+- Upload, Empty file and Delete file moved into a More menu.
+- The entry panel is drawn by the server (`GET {prefix}/entry` now also returns `html`). The `entry` JSON is unchanged.
+- Grouping only runs on the grouped view or a group link, so normal pages stay as fast as 1.1.
+
 ## 1.1.0 — unreleased
 
 Nothing in this release breaks 1.0 setups: config keys, route names, URLs, publish tags and the variables passed to the view are unchanged.

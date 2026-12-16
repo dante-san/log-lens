@@ -30,6 +30,14 @@ abstract class TestCase extends Orchestra
         parent::tearDown();
     }
 
+    protected function defineEnvironment($app)
+    {
+        // One compiled-view folder per worker, so parallel runs on Windows don't fight over the same files.
+        $compiled = sys_get_temp_dir() . '/loglens-views-' . getmypid();
+        File::ensureDirectoryExists($compiled);
+        $app['config']->set('view.compiled', $compiled);
+    }
+
     protected function getPackageProviders($app)
     {
         return [LogLensServiceProvider::class];

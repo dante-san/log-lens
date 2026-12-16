@@ -1,4 +1,4 @@
-/* Log Lens 1.1 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
+/* Log Lens 1.2 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
 (function () {
     'use strict';
 
@@ -60,7 +60,7 @@
     // ---------- Entries list ----------
 
     function entryLinks() {
-        return $all('.ll-entry-link');
+        return $all('.ll-entry-link[data-offset]');
     }
 
     function linkForOffset(offset) {
@@ -94,46 +94,26 @@
         return url.toString();
     }
 
-    function setField(name, value) {
-        $all('[data-field="' + name + '"]', drawer).forEach(function (el) { el.textContent = value == null ? '' : String(value); });
-    }
-
-    function showSection(name, visible) {
-        var el = $('[data-section="' + name + '"]', drawer);
-        if (el) el.hidden = !visible;
-    }
-
-    function fillDrawer(entry) {
-        var level = String(entry.level || '').toLowerCase();
-        var badge = $('[data-field="level"]', drawer);
+    // The panel body is rendered by the server (escaped there) and dropped in as-is.
+    function fillDrawer(data) {
+        var level = String(data.entry.level || '').toLowerCase();
+        var badge = $('[data-head-level]', drawer);
         badge.className = 'll-badge ll-badge-' + level;
-        badge.textContent = entry.level || '';
-
-        setField('timestamp', entry.timestamp);
-        setField('relative', entry.relative || '');
-        setField('env', entry.env || '');
-        showSection('env', !!entry.env);
-
-        setField('text', entry.text != null ? entry.text : entry.message);
-
-        var exception = entry.exception;
-        showSection('exception', !!exception);
-        if (exception) {
-            setField('exception.class', exception.class);
-            setField('exception.file', exception.file);
-            setField('exception.line', exception.line);
-        }
-
-        var hasExtra = entry.extra && typeof entry.extra === 'object' && Object.keys(entry.extra).length > 0;
-        setField('extra', hasExtra ? JSON.stringify(entry.extra, null, 2) : '');
-        showSection('extra', hasExtra);
-
-        setField('trace', entry.trace || '');
-        showSection('trace', !!entry.trace);
-        showSection('error', false);
+        badge.textContent = data.entry.level || '';
 
         var body = $('[data-detail-body]', drawer);
-        if (body) body.scrollTop = 0;
+        body.innerHTML = data.html;
+        body.scrollTop = 0;
+    }
+
+    function showDrawerError(message) {
+        var body = $('[data-detail-body]', drawer);
+        var p = document.createElement('p');
+        p.className = 'll-detail-error';
+        p.setAttribute('role', 'alert');
+        p.textContent = message;
+        body.innerHTML = '';
+        body.appendChild(p);
     }
 
     function updateStepButtons() {
@@ -169,12 +149,11 @@
                 if (!result.ok || !result.data.entry) {
                     throw new Error((result.data && result.data.message) || 'This entry could not be loaded.');
                 }
-                fillDrawer(result.data.entry);
+                fillDrawer(result.data);
             })
             .catch(function (error) {
-                var el = $('[data-section="error"]', drawer);
-                el.textContent = error.message || 'This entry could not be loaded. Check your connection and try again.';
-                el.hidden = false;
+                if (String(offset) !== currentOffset) return;
+                showDrawerError(error.message || 'This entry could not be loaded. Check your connection and try again.');
             })
             .finally(function () {
                 body.removeAttribute('aria-busy');
@@ -273,7 +252,12 @@
     document.addEventListener('click', function (event) {
         var target = event.target;
 
-        var link = target.closest('.ll-entry-link');
+        // Close an open "More" menu when clicking anywhere else.
+        $all('details[data-menu][open]').forEach(function (menu) {
+            if (!menu.contains(target)) menu.open = false;
+        });
+
+        var link = target.closest('.ll-entry-link[data-offset]');
         if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0) {
             event.preventDefault();
             openDrawer(link.dataset.offset, link);
@@ -294,23 +278,130 @@
 
         if (target.closest('[data-copy-link]')) { copy(window.location.href, 'Link copied'); return; }
 
-        var clear = target.closest('[data-confirm-clear]');
-        if (clear) {
-            event.preventDefault();
-            var dialog = $('#ll-confirm-clear');
-            dialog.returnValue = '';
-            dialog.showModal();
+        var confirmBtn = target.closest('[data-confirm]');
+        if (confirmBtn) {
+            var dialog = document.getElementById(confirmBtn.dataset.confirm);
+            if (dialog) {
+                event.preventDefault();
+                var menu = confirmBtn.closest('details[data-menu]');
+                if (menu) menu.open = false;
+                dialog.returnValue = '';
+                dialog.showModal();
+            }
+            return;
         }
+
+        if (target.closest('[data-live]')) { setLive(!liveOn); return; }
+
+        if (target.closest('[data-live-show]')) { showPending(); return; }
     });
 
-    var confirmDialog = $('#ll-confirm-clear');
-    if (confirmDialog) {
-        confirmDialog.addEventListener('close', function () {
-            if (confirmDialog.returnValue === 'confirm') {
-                var btn = $('[data-confirm-clear]');
-                if (btn) btn.setAttribute('aria-busy', 'true');
-                $('#ll-clear-form').submit();
+    // Confirm dialogs submit their form when the red button is pressed.
+    $all('dialog[data-form]').forEach(function (dialog) {
+        dialog.addEventListener('close', function () {
+            if (dialog.returnValue === 'confirm') {
+                var form = document.getElementById(dialog.dataset.form);
+                if (form) form.submit();
             }
+        });
+    });
+
+    // ---------- Live ----------
+
+    var liveBtn = $('[data-live]');
+    var livePill = $('[data-live-pill]');
+    var liveOn = false;
+    var liveTimer = null;
+    var liveSize = Number(config.size || 0);
+    var pendingHtml = '';
+    var pendingCount = 0;
+    var needsReload = false;
+
+    function tailUrl() {
+        var params = new URLSearchParams(config.filters || {});
+        params.set('file', config.file);
+        params.set('after', String(liveSize));
+        return config.tailUrl + '?' + params.toString();
+    }
+
+    function updatePill() {
+        if (!livePill) return;
+        var text = $('[data-live-text]', livePill);
+        if (needsReload) {
+            text.textContent = 'The file changed · Reload';
+        } else {
+            text.textContent = pendingCount + (pendingCount === 1 ? ' new entry' : ' new entries') + ' · Show';
+        }
+        livePill.hidden = !needsReload && pendingCount === 0;
+    }
+
+    function showPending() {
+        var list = document.getElementById('ll-entries');
+        if (needsReload || !list || list.tagName !== 'OL' || !list.classList.contains('ll-entries')) {
+            window.location.reload();
+            return;
+        }
+        var holder = document.createElement('ol');
+        holder.innerHTML = pendingHtml;
+        var rows = Array.prototype.slice.call(holder.children);
+        rows.forEach(function (row) { row.classList.add('is-new'); });
+        for (var i = rows.length - 1; i >= 0; i--) list.insertBefore(rows[i], list.firstChild);
+        toast(pendingCount + (pendingCount === 1 ? ' new entry added' : ' new entries added'));
+        pendingHtml = '';
+        pendingCount = 0;
+        updatePill();
+        if (drawer && drawer.open) updateStepButtons();
+    }
+
+    function poll() {
+        if (document.hidden || needsReload) return;
+        fetch(tailUrl(), { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+            .then(function (response) { return response.ok ? response.json() : null; })
+            .then(function (data) {
+                if (!data) return;
+                if (data.reset) {
+                    needsReload = true;
+                    updatePill();
+                    return;
+                }
+                liveSize = data.size;
+                if (data.count > 0) {
+                    pendingHtml = data.html + pendingHtml;
+                    pendingCount += data.count;
+                    var nearTop = window.scrollY < 300 && !(drawer && drawer.open);
+                    if (nearTop) {
+                        showPending();
+                    } else {
+                        updatePill();
+                    }
+                }
+            })
+            .catch(function () {});
+    }
+
+    function setLive(on) {
+        if (!liveBtn) return;
+        liveOn = on;
+        liveBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        try { localStorage.setItem('loglens-live', on ? '1' : '0'); } catch (e) {}
+        clearInterval(liveTimer);
+        if (on) {
+            poll();
+            liveTimer = setInterval(poll, Math.max(1, Number(config.liveInterval || 5)) * 1000);
+        }
+        toast(on ? 'Live is on. New entries will show up here.' : 'Live is off.');
+    }
+
+    if (liveBtn) {
+        var saved = null;
+        try { saved = localStorage.getItem('loglens-live'); } catch (e) {}
+        if (saved === '1') {
+            liveOn = true;
+            liveBtn.setAttribute('aria-pressed', 'true');
+            liveTimer = setInterval(poll, Math.max(1, Number(config.liveInterval || 5)) * 1000);
+        }
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden && liveOn) poll();
         });
     }
 
@@ -416,6 +507,21 @@
                 break;
             case 't':
                 toggleTheme();
+                break;
+            case 'g':
+                if (drawerOpen) return;
+                var otherTab = $('.ll-tab:not([aria-current])');
+                if (otherTab) window.location.href = otherTab.href;
+                break;
+            case 'l':
+                if (drawerOpen || !liveBtn) return;
+                setLive(!liveOn);
+                break;
+            case 'Escape':
+                $all('details[data-menu][open]').forEach(function (menu) {
+                    menu.open = false;
+                    $('summary', menu).focus();
+                });
                 break;
             case '?':
                 if (drawerOpen) return;

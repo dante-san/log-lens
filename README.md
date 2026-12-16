@@ -11,14 +11,18 @@ A fast, good-looking log viewer for Laravel. One page, no database, no build ste
 ## Features
 
 - Newest entries first, with level, time, message and the exception class and line
-- Click an entry to see the full message, extra details and stack trace in a side panel
+- **Grouped view**: the same error 3,000 times shows up once, with a count and when it was first and last seen
+- **Timeline** of entries over time, split into errors and warnings; click a bar to see that time
+- **Live**: new entries show up at the top while you watch
+- Click an entry to see the full message, extra details and a readable stack trace, with your own code marked and vendor steps folded
+- **Open in editor** links for every stack step (PhpStorm, VS Code, Cursor, Sublime, Zed and more)
 - Every entry has its own link you can share
 - Filter by any of the 8 log levels, with a count for each
-- Search messages and stack traces, and pick a date; matches are highlighted
+- Search messages and stack traces, leave words out, match exact words or use a pattern; pick a from / to time
 - Reads large files quickly and with little memory
 - Light and dark theme, follows your system setting
-- Works with the keyboard: `/` search, `j` `k` move, `Enter` open, `?` all shortcuts
-- Download, upload or empty a log file (each can be turned off)
+- Works with the keyboard: `/` search, `j` `k` move, `Enter` open, `g` grouped, `l` Live, `?` all shortcuts
+- Download a whole file or only the entries you filtered; upload, empty or delete a file (each can be turned off)
 - Optional login check with a gate or a callback, and a warning when the page is open to everyone in production
 - Laravel 10, 11, 12 and 13
 
@@ -59,7 +63,7 @@ Gate::define('viewLogLens', fn ($user) => $user->is_admin);
 \Laxmidhar\LogLens\LogLens::auth(fn ($request) => $request->user()?->is_admin);
 ```
 
-You can also turn off uploads and emptying files (`allow_upload`, `allow_clear`), or turn the whole page off with `LOGLENS_ENABLED=false`.
+You can also turn off uploads, emptying and deleting files (`allow_upload`, `allow_clear`, `allow_delete`), or turn the whole page off with `LOGLENS_ENABLED=false`.
 
 When the app runs in production and none of these are set, Log Lens shows a warning at the top of the page.
 
@@ -83,8 +87,41 @@ php artisan vendor:publish --tag=loglens-config
 | `allow_upload` | `true` | Show the Upload button |
 | `upload_max_kb` | `10240` | Largest file that can be uploaded, in kilobytes |
 | `allow_clear` | `true` | Show the Empty file button |
+| `allow_delete` | `null` | Show the Delete file button; `null` follows `allow_clear` |
 | `production_warning` | `true` | Warn when the page is open to everyone in production |
 | `cache_ttl` | `0` | Seconds to keep parsed pages in your cache; `0` turns it off |
+| `editor` | `null` | Editor for "open in editor" links (`LOGLENS_EDITOR`), see below |
+| `editor_remote_path` | `null` | App folder as written in the logs, for example `/var/www/html` |
+| `editor_local_path` | `null` | The same folder on your machine |
+| `live_interval` | `5` | Seconds between Live checks; `0` hides the Live button |
+
+## Searching
+
+| You type | You get |
+|---|---|
+| `payment failed` | Entries that have both words |
+| `payment -retry` | Entries with "payment" but not "retry" |
+| `"payment failed"` | The exact words, in that order |
+| `timeout\|refused` with **Pattern** ticked | A regular expression |
+
+Search looks at the message, the extra details and the stack trace. Use From and To for a time range, or click a bar in the timeline.
+
+## Open in editor
+
+Set the editor in `.env`:
+
+```env
+LOGLENS_EDITOR=phpstorm
+```
+
+Choices: `phpstorm`, `idea`, `vscode`, `vscodium`, `cursor`, `windsurf`, `zed`, `sublime`, `atom`, `nova`.
+
+If the app runs in Docker or on another server, the paths in the logs won't match your machine. Tell Log Lens how to swap them:
+
+```env
+LOGLENS_REMOTE_PATH=/var/www/html
+LOGLENS_LOCAL_PATH=/Users/you/code/my-app
+```
 
 To change the page itself, publish the views and edit them in `resources/views/vendor/loglens/`:
 
@@ -92,14 +129,15 @@ To change the page itself, publish the views and edit them in `resources/views/v
 php artisan vendor:publish --tag=loglens-views
 ```
 
-## Upgrading from 1.0
+## Upgrading from 1.0 or 1.1
 
 Run `composer update laxmidhar/log-lens`. Nothing else is needed:
 
 - Your published config keeps working. New settings use their defaults.
 - If you published the 1.0 view, it keeps working, but you won't see the new design. Delete `resources/views/vendor/loglens` to get it.
 - You can delete `public/vendor/loglens`. The new page loads its files from the package.
-- Old links like `/logs?file=laravel.log&level=error&page=2` still work.
+- Old links like `/logs?file=laravel.log&level=error&page=2` still work. A `date=` link becomes a from / to range for that day.
+- If you published the 1.1 views, delete them too, so you get the grouped view, timeline and Live.
 
 ## Requirements
 

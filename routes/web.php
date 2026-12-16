@@ -18,7 +18,9 @@ Route::prefix($prefix)
     ->group(function () {
         Route::get('/', [LogLensController::class, 'index'])->name('index');
         Route::get('/entry', [LogLensController::class, 'entry'])->name('entry');
+        Route::get('/tail', [LogLensController::class, 'tail'])->name('tail');
         Route::post('/clear/{file?}', [LogLensController::class, 'clear'])->name('clear');
+        Route::post('/delete/{file}', [LogLensController::class, 'delete'])->name('delete');
         Route::get('/download/{file?}', [LogLensController::class, 'download'])->name('download');
         Route::post('/upload', [LogLensController::class, 'upload'])->name('upload');
     });

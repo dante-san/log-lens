@@ -1,0 +1,135 @@
+<?php
+
+use Illuminate\Support\Facades\File;
+
+beforeEach(function () {
+    $this->writeLog('laravel.log', $this->sampleLog());
+});
+
+it('shows the grouped view and links each group to its entries', function () {
+    $response = $this->get('/logs?view=groups')
+        ->assertOk()
+        ->assertSee('different messages', false)
+        ->assertSee('Payment service down')
+        ->assertSee('group=', false);
+
+    preg_match('/group=([a-f0-9]{12})/', $response->getContent(), $m);
+
+    $this->get('/logs?group=' . $m[1])
+        ->assertOk()
+        ->assertSee('Back to groups')
+        ->assertSee('Showing', false);
+});
+
+it('draws the timeline with a link for each bar', function () {
+    $this->get('/logs')
+        ->assertOk()
+        ->assertSee('Entries per 6 hours')
+        ->assertSee('from=2026-02-22T00%3A00', false);
+});
+
+it('turns an old ?date= link into a from / to range', function () {
+    $this->get('/logs?date=2026-02-23')
+        ->assertOk()
+        ->assertSee('value="2026-02-23T00:00"', false)
+        ->assertSee('value="2026-02-23T23:59"', false)
+        ->assertSee('Payment service down')
+        ->assertDontSee('App started');
+});
+
+it('highlights search words', function () {
+    $this->get('/logs?search=payment')
+        ->assertOk()
+        ->assertSee('<mark>Payment</mark> service down', false);
+});
+
+it('warns about a broken search pattern', function () {
+    $this->get('/logs?search=' . urlencode('payment (') . '&regex=1')
+        ->assertOk()
+        ->assertSee('This pattern is not valid');
+});
+
+it('sends new entries for Live mode', function () {
+    $size = filesize(storage_path('logs/laravel.log'));
+    File::append(storage_path('logs/laravel.log'), "[2026-02-24 08:00:00] local.ERROR: Fresh problem\n");
+
+    $this->getJson('/logs/tail?file=laravel.log&after=' . $size)
+        ->assertOk()
+        ->assertJsonPath('count', 1)
+        ->assertJsonPath('reset', false)
+        ->assertJson(fn ($json) => $json->where('html', fn ($html) => str_contains($html, 'Fresh problem'))->etc());
+
+    $this->getJson('/logs/tail?file=laravel.log&after=99999999')->assertJsonPath('reset', true);
+    $this->getJson('/logs/tail?file=../x.log&after=0')->assertNotFound();
+});
+
+it('downloads only the entries that match the filters', function () {
+    $response = $this->get('/logs/download/laravel.log?level=critical');
+
+    $response->assertOk();
+    expect($response->headers->get('Content-Disposition'))->toContain('laravel-filtered.log')
+        ->and($response->streamedContent())->toBe("[2026-02-23T13:30:45.123456+00:00] production.CRITICAL: Payment service down\n");
+
+    // No filters: the whole file, as in 1.0.
+    expect(file_get_contents($this->get('/logs/download/laravel.log')->baseResponse->getFile()->getPathname()))
+        ->toBe($this->sampleLog());
+});
+
+it('deletes a file when allowed', function () {
+    $this->writeLog('old.log', "[2026-01-01 00:00:00] local.INFO: x\n");
+
+    $this->post('/logs/delete/old.log')->assertRedirect()->assertSessionHas('success');
+    expect(File::exists(storage_path('logs/old.log')))->toBeFalse();
+
+    $this->post('/logs/delete/missing.log')->assertSessionHas('error');
+});
+
+it('follows allow_clear for deleting unless allow_delete is set', function () {
+    config(['loglens.allow_clear' => false]);
+    $this->post('/logs/delete/laravel.log')->assertForbidden();
+
+    config(['loglens.allow_clear' => true, 'loglens.allow_delete' => false]);
+    $this->post('/logs/delete/laravel.log')->assertForbidden();
+    $this->get('/logs')->assertDontSee('Delete file');
+
+    expect(File::exists(storage_path('logs/laravel.log')))->toBeTrue();
+});
+
+it('shows stack trace steps and editor links in the entry panel', function () {
+    config(['loglens.editor' => 'vscode']);
+    $log = "[2026-02-22 11:07:15] local.ERROR: Boom {\"exception\":\"[object] (RuntimeException(code: 0): Boom at /var/www/app/Jobs/Sync.php:44)\n"
+        . "[stacktrace]\n#0 /var/www/app/Jobs/Sync.php(44): App\\\\Jobs\\\\Sync->handle()\n"
+        . "#1 /var/www/vendor/laravel/framework/src/Container.php(36): Illuminate\\\\Container->call()\n"
+        . "#2 /var/www/vendor/laravel/framework/src/Pipeline.php(12): Illuminate\\\\Pipeline->run()\n#3 {main}\n\"} \n";
+    $this->writeLog('laravel.log', $log);
+
+    $html = $this->getJson('/logs/entry?file=laravel.log&offset=0')->assertOk()->json('html');
+
+    expect($html)->toContain('4 steps, 1 in your code')
+        ->and($html)->toContain('vscode://file//var/www/app/Jobs/Sync.php:44')
+        ->and($html)->toContain('steps in vendor packages')
+        ->and($html)->toContain('App\Jobs\Sync-&gt;handle()');
+});
+
+it('maps editor paths from a container to your machine', function () {
+    config([
+        'loglens.editor' => 'phpstorm',
+        'loglens.editor_remote_path' => '/var/www',
+        'loglens.editor_local_path' => '/Users/me/My App',
+    ]);
+
+    expect(\Laxmidhar\LogLens\Support\Editor::url('/var/www/app/A.php', 3))
+        ->toBe('phpstorm://open?file=/Users/me/My%20App/app/A.php&line=3')
+        ->and(\Laxmidhar\LogLens\Support\Editor::url('/var/www/app/A.php', null))->toContain('line=1');
+
+    config(['loglens.editor' => null]);
+    expect(\Laxmidhar\LogLens\Support\Editor::url('/var/www/app/A.php', 3))->toBeNull();
+});
+
+it('hides Live on later pages and when turned off', function () {
+    $this->get('/logs')->assertSee('data-live', false);
+    $this->get('/logs?view=groups')->assertDontSee('data-live ', false);
+
+    config(['loglens.live_interval' => 0]);
+    $this->get('/logs')->assertDontSee('data-live ', false);
+});
