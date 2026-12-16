@@ -15,6 +15,9 @@ use Laxmidhar\LogLens\Support\ViewState;
 
 class LogLensController extends Controller
 {
+    /** Choices in the "Per page" list. The max_entries setting is always one of them. */
+    public const PER_PAGE = [25, 50, 100, 250, 500];
+
     private int $maxEntries;
     private LogParser $parser;
 
@@ -26,6 +29,8 @@ class LogLensController extends Controller
 
     public function index(Request $request)
     {
+        // Read again here: Laravel keeps one controller for many requests (tests, Octane).
+        $this->maxEntries = max(1, (int) config('loglens.max_entries', 500));
         $files = $this->files();
         $listed = $files->all();
         $logFiles = array_column($listed, 'path');
@@ -41,6 +46,7 @@ class LogLensController extends Controller
         }
 
         $page = max(1, (int) $request->query('page', 1));
+        $perPage = $this->perPage($request);
         $filters = Filters::fromRequest($request);
         $view = $request->query('view') === 'groups' ? 'groups' : 'entries';
 
@@ -48,7 +54,7 @@ class LogLensController extends Controller
             $currentFile,
             $filters + ['groups' => $view === 'groups'],
             $view === 'groups' ? 1 : $page,
-            $this->maxEntries
+            $perPage
         );
         $stats = $this->parser->stats($currentFile);
 
@@ -70,6 +76,7 @@ class LogLensController extends Controller
             'to' => $filters['to'],
             'group' => $filters['group'],
             'page' => $currentPage,
+            'per_page' => $perPage === $this->maxEntries ? null : $perPage,
         ]);
 
         $liveInterval = max(0, (int) config('loglens.live_interval', 5));
@@ -90,8 +97,8 @@ class LogLensController extends Controller
             'version' => LogLens::VERSION,
             'levels' => LogParser::LEVELS,
             'pages' => $this->pageWindow($currentPage, (int) $result['total_pages']),
-            'firstItem' => $total === 0 ? 0 : ($currentPage - 1) * $this->maxEntries + 1,
-            'lastItem' => min($total, $currentPage * $this->maxEntries),
+            'firstItem' => $total === 0 ? 0 : ($currentPage - 1) * $perPage + 1,
+            'lastItem' => min($total, $currentPage * $perPage),
             'fileTotal' => array_sum($stats),
             'hasFiles' => !empty($logFiles),
             'hasFilters' => Filters::active($filters),
@@ -124,7 +131,31 @@ class LogLensController extends Controller
                 ? ltrim((count($files->roots()) > 1 ? $current['root'] : '') . ' / ' . $current['folder'], ' /')
                 : '',
             'format' => $this->parser->formatFor($currentFile),
+            'perPage' => $perPage,
+            'perPageOptions' => $this->perPageOptions(),
+            'defaultPerPage' => $this->maxEntries,
         ]);
+    }
+
+    /**
+     * @return int[]
+     */
+    private function perPageOptions(): array
+    {
+        $options = array_unique(array_merge(self::PER_PAGE, [$this->maxEntries]));
+        sort($options);
+
+        return $options;
+    }
+
+    /**
+     * Entries on each page: ?per_page= when it is one of the choices, otherwise the max_entries setting.
+     */
+    private function perPage(Request $request): int
+    {
+        $asked = (int) $request->query('per_page', 0);
+
+        return in_array($asked, $this->perPageOptions(), true) ? $asked : $this->maxEntries;
     }
 
     /**

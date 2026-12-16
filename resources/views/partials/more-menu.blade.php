@@ -12,7 +12,7 @@
         </summary>
         <div class="ll-menu-list">
             @if ($hasFiles && $hasFilters)
-                <a class="ll-menu-item" href="{{ LogFiles::route('loglens.download', $fileId, array_diff_key($ui->query(), array_flip(['file', 'page', 'view']))) }}">
+                <a class="ll-menu-item" href="{{ LogFiles::route('loglens.download', $fileId, array_diff_key($ui->query(), array_flip(['file', 'page', 'view', 'per_page']))) }}" data-no-loader>
                     <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-download"></use></svg>
                     {{ __('loglens::ui.download_results') }}
                 </a>

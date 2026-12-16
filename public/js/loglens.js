@@ -327,7 +327,10 @@
         dialog.addEventListener('close', function () {
             if (dialog.returnValue === 'confirm') {
                 var form = document.getElementById(dialog.dataset.form);
-                if (form) form.submit();
+                if (form) {
+                    startLoading();
+                    form.submit();
+                }
             }
         });
     });
@@ -493,15 +496,51 @@
         }
     }
 
+    // ---------- Loading ----------
+    // Every filter, tab and page change reads the log file again on the server, which can take a few
+    // seconds for a big file. Show that something is happening while the next page loads.
+
+    var loading = $('[data-loading]');
+    var loadingTimers = [];
+
+    function startLoading(name) {
+        if (!loading || document.documentElement.classList.contains('ll-is-loading')) return;
+        document.documentElement.classList.add('ll-is-loading');
+        $('[data-loading-text]', loading).textContent = t('loading', { name: name || config.file || '' });
+        var hint = $('[data-loading-hint]', loading);
+        hint.hidden = true;
+        // Fast pages only get the thin bar at the top; slow ones also get a message.
+        loadingTimers.push(setTimeout(function () { loading.hidden = false; }, 400));
+        loadingTimers.push(setTimeout(function () { hint.hidden = false; }, 3000));
+    }
+
+    function stopLoading() {
+        loadingTimers.forEach(clearTimeout);
+        loadingTimers = [];
+        document.documentElement.classList.remove('ll-is-loading');
+        if (loading) loading.hidden = true;
+    }
+
+    // Coming back with the browser's back button shows the old page from memory: no loader there.
+    window.addEventListener('pageshow', stopLoading);
+
+    function fileLabel(id) {
+        return String(id || '').split(/[\/:]/).pop();
+    }
+
     // Leave empty fields out of the address so links stay short.
     var filters = document.getElementById('ll-filters');
     function submitFilters() {
-        $all('input, select', filters).forEach(function (field) {
+        // form.elements also has fields placed elsewhere with form="ll-filters" (Per page).
+        Array.prototype.slice.call(filters.elements).forEach(function (field) {
             if (field.name && !field.disabled && field.value === '') {
                 field.disabled = true;
                 field.dataset.llSkipped = '1';
             }
         });
+        var fileSelect = document.getElementById('ll-file');
+        var chosen = fileSelect && fileSelect.selectedOptions[0];
+        startLoading(chosen ? chosen.textContent.replace(/\s+/g, ' ').trim() : null);
         filters.submit();
     }
     if (filters) {
@@ -511,7 +550,7 @@
         });
         // Turn skipped fields back on when the page comes back from the back/forward cache.
         window.addEventListener('pageshow', function () {
-            $all('[data-ll-skipped]', filters).forEach(function (field) {
+            Array.prototype.slice.call(filters.elements).filter(function (field) { return field.dataset.llSkipped; }).forEach(function (field) {
                 field.disabled = false;
                 delete field.dataset.llSkipped;
             });
@@ -602,6 +641,19 @@
                 $('#ll-help').showModal();
                 break;
         }
+    });
+
+    // Links to another page of the viewer (tabs, levels, pages, timeline bars, files).
+    // Added last, so clicks that open an entry in the panel have already been handled.
+    var indexPath = config.indexUrl ? new URL(config.indexUrl, window.location.href).pathname : null;
+    document.addEventListener('click', function (event) {
+        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        var link = event.target.closest('a[href]');
+        if (!link || link.target || link.hasAttribute('download') || link.hasAttribute('data-no-loader')) return;
+        var url = new URL(link.href, window.location.href);
+        if (!indexPath || url.origin !== window.location.origin || url.pathname !== indexPath) return;
+        if (url.href.split('#')[0] === window.location.href.split('#')[0]) return;
+        startLoading(fileLabel(url.searchParams.get('file') || config.file));
     });
 
     labelThemeButton(document.documentElement.getAttribute('data-theme') || 'dark');

@@ -36,8 +36,28 @@ it('fails for a file it does not list', function () {
 });
 
 it('sets up the settings file and explains how to add a login', function () {
-    $target = config_path('loglens.php');
-    $existed = File::exists($target);
+    // Publish into a folder of this test's own: the test app's config folder is shared by all
+    // parallel workers, and a half-written file there breaks the others.
+    $folder = sys_get_temp_dir() . '/loglens-config-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    File::ensureDirectoryExists($folder);
+    $original = config_path('loglens.php');
+    $this->app->useConfigPath($folder);
+
+    // The copy target was worked out when the package started, so point it at the folder too.
+    $retarget = function (string $to) {
+        \Closure::bind(function () use ($to) {
+            foreach ([&static::$publishes, &static::$publishGroups] as &$lists) {
+                foreach ($lists as &$paths) {
+                    foreach ($paths as $from => $dest) {
+                        if (str_ends_with(str_replace('\\', '/', $from), 'src/config/loglens.php')) {
+                            $paths[$from] = $to;
+                        }
+                    }
+                }
+            }
+        }, null, \Illuminate\Support\ServiceProvider::class)();
+    };
+    $retarget($folder . '/loglens.php');
 
     try {
         $this->artisan('loglens:install')
@@ -45,11 +65,10 @@ it('sets up the settings file and explains how to add a login', function () {
             ->expectsOutputToContain('LogLens::auth')
             ->assertSuccessful();
 
-        expect(File::exists($target))->toBeTrue();
+        expect(File::exists($folder . '/loglens.php'))->toBeTrue();
     } finally {
-        if (!$existed) {
-            File::delete($target);
-        }
+        $retarget($original);
+        File::deleteDirectory($folder);
     }
 });
 

@@ -95,7 +95,7 @@ php artisan vendor:publish --tag=loglens-config
 | `route_prefix` | `logs` | Address of the page, for example `admin/logs` |
 | `middleware` | `['web']` | Middleware on every Log Lens route |
 | `gate` | `null` | Name of a gate that must allow the user |
-| `max_entries` | `500` | Entries on each page |
+| `max_entries` | `500` | Entries on each page by default. People can also pick 25, 50, 100, 250 or 500 above the list |
 | `allow_upload` | `true` | Show the Upload button |
 | `upload_max_kb` | `10240` | Largest file that can be uploaded, in kilobytes |
 | `allow_clear` | `true` | Show the Empty file button |

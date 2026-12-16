@@ -10,7 +10,7 @@ use Laxmidhar\LogLens\Services\LogParser;
  */
 class ViewState
 {
-    public const KEYS = ['file', 'view', 'level', 'search', 'regex', 'from', 'to', 'group', 'page'];
+    public const KEYS = ['file', 'view', 'level', 'search', 'regex', 'from', 'to', 'group', 'page', 'per_page'];
 
     private ?string $pattern;
 

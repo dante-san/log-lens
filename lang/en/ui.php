@@ -150,6 +150,7 @@ return [
     'rows_label' => 'How much to show for each entry',
     'rows_compact' => 'Compact',
     'rows_full' => 'Full',
+    'per_page' => 'Per page',
 
     // Messages the page shows while you use it
     'js' => [
@@ -170,5 +171,7 @@ return [
         'added_many' => ':n new entries added',
         'live_on' => 'Live is on. New entries will show up here.',
         'live_off' => 'Live is off.',
+        'loading' => 'Reading :name…',
+        'loading_slow' => 'Big files can take a few seconds.',
     ],
 ];

@@ -118,7 +118,7 @@
                         <span>{{ __('loglens::ui.refresh') }}</span>
                     </a>
                     @if ($hasFiles)
-                        <a class="ll-btn" href="{{ LogFiles::route('loglens.download', $fileId) }}">
+                        <a class="ll-btn" href="{{ LogFiles::route('loglens.download', $fileId) }}" data-no-loader>
                             <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-download"></use></svg>
                             <span>{{ __('loglens::ui.download') }}</span>
                         </a>
@@ -157,9 +157,22 @@
                     </div>
                 @endif
                 @if ($view === 'entries')
-                    <div class="ll-rows-switch" role="group" aria-label="{{ __('loglens::ui.rows_label') }}" title="{{ __('loglens::ui.keys.rows') }} (v)">
-                        <button type="button" data-rows-set="compact" aria-pressed="true">{{ __('loglens::ui.rows_compact') }}</button>
-                        <button type="button" data-rows-set="full" aria-pressed="false">{{ __('loglens::ui.rows_full') }}</button>
+                    <div class="ll-subbar-tools">
+                        @isset($perPageOptions)
+                            <label class="ll-per-page">
+                                <span>{{ __('loglens::ui.per_page') }}</span>
+                                {{-- Part of the filter form, so changing it keeps the other filters. --}}
+                                <select name="per_page" form="ll-filters" data-autosubmit>
+                                    @foreach ($perPageOptions as $option)
+                                        <option value="{{ $option === $defaultPerPage ? '' : $option }}" @selected($option === $perPage)>{{ $option }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                        @endisset
+                        <div class="ll-rows-switch" role="group" aria-label="{{ __('loglens::ui.rows_label') }}" title="{{ __('loglens::ui.keys.rows') }} (v)">
+                            <button type="button" data-rows-set="compact" aria-pressed="true">{{ __('loglens::ui.rows_compact') }}</button>
+                            <button type="button" data-rows-set="full" aria-pressed="false">{{ __('loglens::ui.rows_full') }}</button>
+                        </div>
                     </div>
                 @endif
             </div>
@@ -206,6 +219,16 @@
     @include('loglens::partials.dialogs')
 
     <div class="ll-toasts" id="ll-toasts" role="status" aria-live="polite"></div>
+
+    {{-- Shown while the next page is being read. Big files can take a few seconds. --}}
+    <div class="ll-progress" aria-hidden="true"></div>
+    <div class="ll-loading" data-loading role="status" aria-live="polite" hidden>
+        <span class="ll-spinner" aria-hidden="true"></span>
+        <span class="ll-loading-text">
+            <strong data-loading-text></strong>
+            <span class="ll-loading-hint" data-loading-hint hidden>{{ __('loglens::ui.js.loading_slow') }}</span>
+        </span>
+    </div>
 
     <script type="application/json" id="ll-config">{!! json_encode([
         'file' => $fileId,

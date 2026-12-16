@@ -165,3 +165,38 @@ it('puts details and the first steps of app code under each row, for Full mode',
     // The switch only belongs to the list, not the grouped view.
     $this->get('/logs?view=groups')->assertDontSee('data-rows-set', false);
 });
+
+it('lets people pick how many entries each page shows', function () {
+    $lines = [];
+    for ($i = 1; $i <= 60; $i++) {
+        $lines[] = sprintf('[2026-03-01 10:%02d:00] local.INFO: Entry %d', $i % 60, $i);
+    }
+    $this->writeLog('laravel.log', implode("\n", $lines) . "\n");
+
+    // Default: the max_entries setting, which is not written in links.
+    $this->get('/logs')
+        ->assertOk()
+        ->assertSee('<option value="" selected>500</option>', false)
+        ->assertDontSee('per_page=', false);
+
+    $page = $this->get('/logs?per_page=25&page=2')->assertOk();
+    $page->assertSee('<option value="25" selected>25</option>', false)
+        ->assertSee('Entry 35')
+        ->assertDontSee('Entry 36<')
+        ->assertSee('page=3&amp;per_page=25', false);
+    expect(substr_count($page->getContent(), 'class="ll-entry '))->toBe(25);
+
+    // Values that are not in the list fall back to the setting.
+    expect(substr_count($this->get('/logs?per_page=7')->getContent(), 'class="ll-entry '))->toBe(60);
+
+    // The max_entries setting is always one of the choices.
+    config(['loglens.max_entries' => 40]);
+    $this->get('/logs')->assertSee('<option value="" selected>40</option>', false)
+        ->assertSee('value="25"', false);
+});
+
+it('marks download links so the page loader skips them', function () {
+    $this->get('/logs')
+        ->assertSee('data-loading', false)
+        ->assertSee('/logs/download/laravel.log" data-no-loader', false);
+});
