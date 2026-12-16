@@ -38,6 +38,7 @@
                 'pages' => ['[', ']'],
                 'groups' => ['g'],
                 'live' => ['l'],
+                'rows' => ['v'],
                 'theme' => ['t'],
                 'help' => ['?'],
             ] as $key => $keys)

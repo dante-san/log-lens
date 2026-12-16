@@ -5,6 +5,8 @@
 Nothing in this release breaks 1.x setups. Links like `?file=laravel.log` still work, and a plain file name still finds a file in a subfolder when only one has that name.
 
 ### Added
+- Entry details open beside the list on wide screens instead of covering it. `j` / `k` move through the list while the details follow, and `Esc` closes them.
+- **Compact / Full** switch above the list (`v`). Full shows each entry's details and the first steps of your own code under it, like 1.0 did. The choice is remembered.
 - **Subfolders**: files in `storage/logs/daily` and other folders inside `storage/logs` are listed, grouped by folder. Settings: `subfolders`, `subfolder_depth`, `max_files`.
 - **More folders**: the `paths` setting reads other folders too, such as `/var/log/nginx`, each with its own label.
 - **More log formats**, picked from each file's first lines: JSON (Monolog and others), Nginx and Apache access logs, Nginx error logs, Apache error logs, and PHP / PHP-FPM error logs. Add your own with the `formats` setting and `Laxmidhar\LogLens\Formats\LogFormat`.

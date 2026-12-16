@@ -24,6 +24,9 @@
                 theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
             }
             document.documentElement.setAttribute('data-theme', theme);
+            var rows = null;
+            try { rows = localStorage.getItem('loglens-rows'); } catch (e) {}
+            document.documentElement.setAttribute('data-rows', rows === 'full' ? 'full' : 'compact');
         })();
     </script>
     <link rel="stylesheet" href="{{ AssetController::url('loglens.css') }}">
@@ -151,6 +154,12 @@
                             @if ($filters['group'] !== '') <strong>{{ __('loglens::ui.one_group') }}</strong>@endif
                         </span>
                         <a class="ll-link" href="{{ LogFiles::route('loglens.index', $fileId, $view === 'groups' ? ['view' => 'groups'] : []) }}">{{ __('loglens::ui.clear_filters') }}</a>
+                    </div>
+                @endif
+                @if ($view === 'entries')
+                    <div class="ll-rows-switch" role="group" aria-label="{{ __('loglens::ui.rows_label') }}" title="{{ __('loglens::ui.keys.rows') }} (v)">
+                        <button type="button" data-rows-set="compact" aria-pressed="true">{{ __('loglens::ui.rows_compact') }}</button>
+                        <button type="button" data-rows-set="full" aria-pressed="false">{{ __('loglens::ui.rows_full') }}</button>
                     </div>
                 @endif
             </div>

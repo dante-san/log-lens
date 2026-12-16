@@ -14,14 +14,15 @@ A fast, good-looking log viewer for Laravel. One page, no database, no build ste
 - **Grouped view**: the same error 3,000 times shows up once, with a count and when it was first and last seen
 - **Timeline** of entries over time, split into errors and warnings; click a bar to see that time
 - **Live**: new entries show up at the top while you watch
-- Click an entry to see the full message, extra details and a readable stack trace, with your own code marked and vendor steps folded
+- Click an entry to see the full message, extra details and a readable stack trace, with your own code marked and vendor steps folded. On wide screens it opens beside the list, so you keep your place
+- **Compact / Full** rows: Full shows the details and the first steps of your own code under every entry, so you can scan without clicking
 - **Open in editor** links for every stack step (PhpStorm, VS Code, Cursor, Sublime, Zed and more)
 - Every entry has its own link you can share
 - Filter by any of the 8 log levels, with a count for each
 - Search messages and stack traces, leave words out, match exact words or use a pattern; pick a from / to time
 - Reads large files quickly and with little memory
 - Light and dark theme, follows your system setting
-- Works with the keyboard: `/` search, `j` `k` move, `Enter` open, `g` grouped, `l` Live, `?` all shortcuts
+- Works with the keyboard: `/` search, `j` `k` move, `Enter` open, `g` grouped, `l` Live, `v` compact / full, `?` all shortcuts
 - Download a whole file or only the entries you filtered; upload, empty or delete a file (each can be turned off)
 - **More than Laravel logs**: JSON logs, Nginx and Apache access and error logs, and PHP / PHP-FPM error logs, picked out on their own
 - **Many folders**: subfolders like `storage/logs/daily`, and other folders such as `/var/log/nginx`

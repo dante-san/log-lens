@@ -28,10 +28,6 @@
         return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
     }
 
-    function anyDialogOpen() {
-        return $all('dialog[open]').length > 0;
-    }
-
     // ---------- Toasts ----------
 
     function toast(message, type) {
@@ -133,6 +129,25 @@
         });
     }
 
+    // On wide screens the panel sits beside the list instead of covering it.
+    var wide = window.matchMedia('(min-width: 1180px)');
+
+    function isDocked() {
+        return !!drawer && drawer.open && document.documentElement.classList.contains('ll-docked');
+    }
+
+    function showDrawer() {
+        if (drawer.open) return;
+        if (wide.matches) {
+            var topbar = $('.ll-topbar');
+            document.documentElement.style.setProperty('--topbar-h', (topbar ? topbar.offsetHeight : 0) + 'px');
+            document.documentElement.classList.add('ll-docked');
+            drawer.show();
+        } else {
+            drawer.showModal();
+        }
+    }
+
     function openDrawer(offset, trigger) {
         if (!drawer || !config.entryUrl) return;
         currentOffset = String(offset);
@@ -140,7 +155,10 @@
 
         var body = $('[data-detail-body]', drawer);
         body.setAttribute('aria-busy', 'true');
-        if (!drawer.open) drawer.showModal();
+        showDrawer();
+        // Keep the keyboard on the list so j / k keep working.
+        var row = linkForOffset(currentOffset);
+        if (isDocked() && row && document.activeElement !== row) row.focus({ preventScroll: true });
 
         markCurrent(currentOffset);
         updateStepButtons();
@@ -173,6 +191,7 @@
         var next = links[index + step];
         if (next) {
             lastTrigger = next;
+            if (isDocked()) next.focus({ preventScroll: true });
             next.scrollIntoView({ block: 'nearest' });
             openDrawer(next.dataset.offset);
         }
@@ -375,7 +394,7 @@
                 if (data.count > 0) {
                     pendingHtml = data.html + pendingHtml;
                     pendingCount += data.count;
-                    var nearTop = window.scrollY < 300 && !(drawer && drawer.open);
+                    var nearTop = window.scrollY < 300 && !(drawer && drawer.open && !isDocked());
                     if (nearTop) {
                         showPending();
                     } else {
@@ -412,8 +431,46 @@
         });
     }
 
+    // ---------- Compact / full rows ----------
+
+    function setRows(mode) {
+        document.documentElement.setAttribute('data-rows', mode);
+        try { localStorage.setItem('loglens-rows', mode); } catch (e) {}
+        $all('[data-rows-set]').forEach(function (btn) {
+            btn.setAttribute('aria-pressed', btn.dataset.rowsSet === mode ? 'true' : 'false');
+        });
+    }
+
+    function toggleRows() {
+        setRows(document.documentElement.getAttribute('data-rows') === 'full' ? 'compact' : 'full');
+    }
+
+    document.addEventListener('click', function (event) {
+        var btn = event.target.closest('[data-rows-set]');
+        if (btn) setRows(btn.dataset.rowsSet);
+    });
+    setRows(document.documentElement.getAttribute('data-rows') === 'full' ? 'full' : 'compact');
+
     if (drawer) {
+        // Moving across the wide-screen size while the panel is open: reopen it the other way.
+        // The close event comes a moment later, so the reopening happens there.
+        var reopenOffset = null;
+        wide.addEventListener('change', function () {
+            if (!drawer.open || currentOffset === null) return;
+            reopenOffset = currentOffset;
+            drawer.close();
+        });
+
         drawer.addEventListener('close', function () {
+            document.documentElement.classList.remove('ll-docked');
+            if (reopenOffset !== null) {
+                currentOffset = reopenOffset;
+                reopenOffset = null;
+                showDrawer();
+                markCurrent(currentOffset);
+                updateStepButtons();
+                return;
+            }
             history.replaceState(null, '', urlWithEntry(null));
             markCurrent(null);
             var back = lastTrigger || linkForOffset(currentOffset);
@@ -429,7 +486,7 @@
         if (drawer.hasAttribute('data-open-on-load')) {
             currentOffset = drawer.dataset.offset;
             lastTrigger = linkForOffset(currentOffset);
-            drawer.showModal();
+            showDrawer();
             markCurrent(currentOffset);
             updateStepButtons();
             if (lastTrigger) lastTrigger.scrollIntoView({ block: 'center' });
@@ -488,12 +545,16 @@
             return;
         }
 
+        var docked = isDocked();
         var drawerOpen = drawer && drawer.open;
-        if (anyDialogOpen() && !drawerOpen) return;
+        // Another dialog (help, confirm) on top: leave the keys to it.
+        if ($all('dialog[open]').some(function (d) { return d !== drawer; })) return;
+        // A panel beside the list doesn't block the page, so only the modal panel turns keys off.
+        var blocked = drawerOpen && !docked;
 
         switch (event.key) {
             case '/':
-                if (drawerOpen) return;
+                if (blocked) return;
                 event.preventDefault();
                 var search = document.getElementById('ll-search');
                 if (search) { search.focus(); search.select(); }
@@ -508,7 +569,7 @@
                 break;
             case '[':
             case ']':
-                if (drawerOpen) return;
+                if (blocked) return;
                 var pageLink = $('.ll-pagination a[rel="' + (event.key === '[' ? 'prev' : 'next') + '"]');
                 if (pageLink) window.location.href = pageLink.href;
                 break;
@@ -516,22 +577,27 @@
                 toggleTheme();
                 break;
             case 'g':
-                if (drawerOpen) return;
+                if (blocked) return;
                 var otherTab = $('.ll-tab:not([aria-current])');
                 if (otherTab) window.location.href = otherTab.href;
                 break;
             case 'l':
-                if (drawerOpen || !liveBtn) return;
+                if (blocked || !liveBtn) return;
                 setLive(!liveOn);
                 break;
+            case 'v':
+                if (blocked) return;
+                toggleRows();
+                break;
             case 'Escape':
+                if (docked) { drawer.close(); break; }
                 $all('details[data-menu][open]').forEach(function (menu) {
                     menu.open = false;
                     $('summary', menu).focus();
                 });
                 break;
             case '?':
-                if (drawerOpen) return;
+                if (blocked) return;
                 event.preventDefault();
                 $('#ll-help').showModal();
                 break;

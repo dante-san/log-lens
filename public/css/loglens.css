@@ -32,6 +32,7 @@
     --accent-strong: #8bdaf6;
     --accent-ink: #062330;
     --accent-soft: rgba(92, 200, 240, .14);
+    --detail-w: clamp(420px, 38vw, 680px);
     --focus: #8bdaf6;
     --shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 8px 24px rgba(0, 0, 0, .35);
     --code-bg: #0d131f;
@@ -42,11 +43,11 @@
     --lv-emergency: #ffb4b4; --lv-emergency-bg: #7f1d1d;
     --lv-alert: #ffb4b4;     --lv-alert-bg: #7f1d1d;
     --lv-critical: #ffb4b4;  --lv-critical-bg: #6b1a1a;
-    --lv-error: #ff8a8a;     --lv-error-bg: rgba(255, 107, 107, .14);
-    --lv-warning: #fcd34d;   --lv-warning-bg: rgba(252, 211, 77, .13);
-    --lv-notice: #c4b5fd;    --lv-notice-bg: rgba(167, 139, 250, .15);
-    --lv-info: #7ee0a0;      --lv-info-bg: rgba(107, 207, 127, .13);
-    --lv-debug: #93c5fd;     --lv-debug-bg: rgba(116, 185, 255, .14);
+    --lv-error: #ff8a8a;     --lv-error-bg: rgba(255, 107, 107, .2);
+    --lv-warning: #fcd34d;   --lv-warning-bg: rgba(252, 211, 77, .18);
+    --lv-notice: #c4b5fd;    --lv-notice-bg: rgba(167, 139, 250, .2);
+    --lv-info: #7ee0a0;      --lv-info-bg: rgba(107, 207, 127, .18);
+    --lv-debug: #93c5fd;     --lv-debug-bg: rgba(116, 185, 255, .2);
 }
 
 [data-theme="light"] {
@@ -275,6 +276,7 @@ mark {
     margin: 0 auto;
     padding: var(--space-5);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
 }
 
@@ -832,6 +834,57 @@ a.ll-frame-file:hover { text-decoration: underline; }
     font-size: 12px;
     overflow-wrap: anywhere;
 }
+/* Details and the first steps of your own code under each row, shown in Full mode */
+.ll-entry-preview {
+    display: grid;
+    gap: 2px;
+    margin-top: 6px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+}
+.ll-entry-preview-extra {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 6;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.ll-entry-preview-frame { color: var(--accent); overflow-wrap: anywhere; }
+.ll-entry-preview-frame + .ll-entry-preview-frame { opacity: .85; }
+[data-rows="compact"] .ll-entry-preview { display: none; }
+[data-rows="full"] .ll-entry-msg { -webkit-line-clamp: 8; }
+
+.ll-rows-switch {
+    display: inline-flex;
+    margin-left: auto;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+}
+.ll-rows-switch button {
+    min-height: 28px;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.ll-rows-switch button:hover { color: var(--text); }
+.ll-rows-switch button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
+
 .ll-entry-more { margin-top: 3px; width: 16px; height: 16px; color: var(--text-muted); }
 
 /* Empty state */
@@ -915,6 +968,21 @@ a.ll-page:hover { border-color: var(--accent); background: var(--surface-2); }
 }
 .ll-drawer[open] { animation: ll-slide-in var(--medium) var(--ease); }
 .ll-drawer::backdrop { background: rgba(5, 8, 14, .55); }
+
+/* Wide screens: the panel sits beside the list, below the top bar, and the list makes room for it. */
+.ll-docked .ll-main {
+    margin-right: var(--detail-w);
+    margin-left: max(0px, calc((100vw - var(--detail-w) - 1600px) / 2));
+}
+.ll-docked .ll-drawer {
+    inset: var(--topbar-h, 0px) 0 0 auto;
+    z-index: var(--z-sticky);
+    width: var(--detail-w);
+    height: calc(100dvh - var(--topbar-h, 0px));
+    max-height: none;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, .16);
+}
+.ll-docked .ll-entry-link.is-current { box-shadow: inset 0 0 0 1px var(--accent); }
 
 .ll-drawer-inner { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
 

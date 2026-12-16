@@ -133,3 +133,35 @@ it('hides Live on later pages and when turned off', function () {
     config(['loglens.live_interval' => 0]);
     $this->get('/logs')->assertDontSee('data-live ', false);
 });
+
+it('puts details and the first steps of app code under each row, for Full mode', function () {
+    $this->writeLog('laravel.log', implode("\n", [
+        '[2026-03-01 10:00:00] local.ERROR: Card declined {"order":1001,"exception":"[object] (RuntimeException(code: 0): Card declined at /var/www/app/Pay.php:31)',
+        '[stacktrace]',
+        '#0 /var/www/vendor/laravel/framework/src/Pipeline.php(10): Illuminate\\Pipeline\\Pipeline->then()',
+        '#1 /var/www/app/Http/Controllers/OrderController.php(22): App\\Pay->charge()',
+        '#2 {main}',
+        '"}',
+        '[2026-03-01 10:00:01] local.WARNING: Slow order {"order":1001}',
+        '[2026-03-01 10:00:02] local.INFO: Plain line',
+        '',
+    ]));
+
+    $html = $this->get('/logs')
+        ->assertOk()
+        ->assertSee('data-rows-set="full"', false)
+        ->assertSee('ll-entry-preview', false)
+        ->assertSee('&quot;order&quot;: 1001', false)
+        ->getContent();
+
+    preg_match_all('/<span class="ll-entry-preview-frame">(.*?)<\/span>/s', $html, $frames);
+    expect($frames[1])->toHaveCount(1)
+        ->and($frames[1][0])->toContain('OrderController.php:22')
+        ->and(implode('', $frames[1]))->not->toContain('Pipeline.php');
+
+    // The plain line has nothing more to show, so it gets no preview.
+    expect(substr_count($html, 'class="ll-entry-preview"'))->toBe(2);
+
+    // The switch only belongs to the list, not the grouped view.
+    $this->get('/logs?view=groups')->assertDontSee('data-rows-set', false);
+});

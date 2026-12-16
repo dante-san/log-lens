@@ -140,10 +140,16 @@ return [
         'pages' => 'Newer / older page',
         'groups' => 'Switch between all entries and grouped',
         'live' => 'Turn Live on or off',
+        'rows' => 'Show less or more under each entry',
         'theme' => 'Switch light / dark',
         'help' => 'Show this list',
     ],
     'got_it' => 'Got it',
+
+    // Switch above the list
+    'rows_label' => 'How much to show for each entry',
+    'rows_compact' => 'Compact',
+    'rows_full' => 'Full',
 
     // Messages the page shows while you use it
     'js' => [
