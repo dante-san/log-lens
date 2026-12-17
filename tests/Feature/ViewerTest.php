@@ -135,7 +135,7 @@ it('serves its own assets with long cache headers', function () {
 
 it('keeps working with views published from 1.0', function (string $version) {
     $this->writeLog('laravel.log', $this->sampleLog());
-    app('view')->prependNamespace('loglens', __DIR__ . '/../fixtures/' . $version);
+    app('view')->prependNamespace('loglens', __DIR__ . '/../Fixtures/' . $version);
 
     $this->get('/logs')
         ->assertOk()
