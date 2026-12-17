@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0 — 2026-12-17
+
+Nothing in it breaks 1.0 or 1.3 setups.
+
+### Added
+- **Big files open right away.** Files over 20 MB show their newest entries in a split second. Counts, page numbers, the timeline and groups fill in a moment later.
+- A small saved index per file (`storage/framework/cache/loglens`) with counts per level and hour and the place of every 256th entry. Later visits only read what was added, so any page, level, group or time range opens at once, even in a 600 MB file. A file that was emptied or replaced is counted again.
+- `index_after_mb` and `index_path` settings.
+- `LogParser::page()` and `LogParser::entriesBackward()`.
+
+### Fixed
+- Tests failed on Linux because the test fixtures folder name did not match its namespace.
+- The test run on GitHub could not install Laravel 10 and 11, which Composer now blocks because of security notices. The package itself still supports them.
+
 ## 1.3.0 — 2026-12-17
 
 The first release since 1.0.3, with a new design and many new features. Nothing in it breaks 1.0 setups: config keys, route names, links, publish tags and the variables passed to the view still work. Old links with `?date=` are turned into a from / to range.
@@ -68,10 +82,9 @@ The first release since 1.0.3, with a new design and many new features. Nothing 
 - Level badges meet colour contrast guidelines.
 - `vendor/` and `composer.lock` are no longer shipped inside the package.
 
-### Deprecated (removed in 2.0)
+### Deprecated
 - `chunk_size` setting (unused).
 - `public/css/style.css`, `public/css/sweetalert2.min.css`, `public/js/lucide.min.js`, `public/js/sweetalert2.min.js` and the extra font files. They stay for views published from 1.0.
-- 2.0 will open the page only on local machines unless a gate or callback allows it, and will turn uploads off by default.
 
 ## 1.0.3 — 2026-02-23
 

@@ -1,4 +1,4 @@
-/* Log Lens 1.3 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
+/* Log Lens 1.4 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
 (function () {
     'use strict';
 

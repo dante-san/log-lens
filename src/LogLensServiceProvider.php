@@ -38,7 +38,7 @@ class LogLensServiceProvider extends ServiceProvider
                 ClearCommand::class,
             ]);
 
-            // Since 1.1 assets are served by the package itself. Publishing them is optional.
+            // Since 1.3 assets are served by the package itself. Publishing them is optional.
             $this->publishes([
                 __DIR__ . '/../public' => public_path('vendor/loglens'),
             ], 'loglens-assets');

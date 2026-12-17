@@ -25,7 +25,7 @@
 - [Install](#install)
 - [Security](#security)
 - [Configuration](#configuration)
-- [Using it](#using-it): [Search](#search), [Keyboard](#keyboard), [Open in editor](#open-in-editor), [Folders](#folders), [Log formats](#log-formats)
+- [Using it](#using-it): [Search](#search), [Keyboard](#keyboard), [Open in editor](#open-in-editor), [Folders](#folders), [Log formats](#log-formats), [Big files](#big-files)
 - [For developers](#for-developers): [JSON API](#json-api), [Command line](#command-line), [Translations](#translations), [Custom views](#custom-views)
 - [Upgrading](#upgrading)
 - [Testing](#testing) · [Contributing](#contributing) · [Changelog](#changelog) · [License](#license)
@@ -53,7 +53,7 @@
 - **Many folders**: subfolders like `storage/logs/daily`, and other folders such as `/var/log/nginx`
 - **More than Laravel logs**: JSON logs, Nginx and Apache access and error logs, and PHP / PHP-FPM error logs, picked out on their own
 - Download a whole file or only the entries you filtered; upload, empty or delete a file (each can be turned off)
-- Reads large files with little memory, with a loading bar while it works
+- **Big files open right away**: a 600 MB log shows its newest entries in a split second, see [Big files](#big-files)
 
 **For developers**
 - **JSON API** for files, entries, groups and counts
@@ -118,9 +118,6 @@ You can also turn off uploads, emptying and deleting files (`allow_upload`, `all
 
 When the app runs in production and none of these are set, Log Lens shows a warning at the top of the page.
 
-> [!NOTE]
-> Version 2.0 will only open the page on your local machine unless a gate or callback allows it.
-
 ## Configuration
 
 Publish the settings file:
@@ -142,6 +139,8 @@ php artisan vendor:publish --tag=loglens-config
 | `allow_delete` | `null` | Show the Delete file button; `null` follows `allow_clear` |
 | `production_warning` | `true` | Warn when the page is open to everyone in production |
 | `cache_ttl` | `0` | Seconds to keep read pages in your cache; `0` turns it off |
+| `index_after_mb` | `20` | Files this big (in MB) or bigger use a saved index, see [Big files](#big-files); `0` uses it for every file |
+| `index_path` | `null` | Folder for the saved index; `null` means `storage/framework/cache/loglens` |
 | `editor` | `null` | Editor for "open in editor" links (`LOGLENS_EDITOR`), see [Open in editor](#open-in-editor) |
 | `editor_remote_path` | `null` | App folder as written in the logs, for example `/var/www/html` |
 | `editor_local_path` | `null` | The same folder on your machine |
@@ -251,6 +250,14 @@ class PipeFormat extends \Laxmidhar\LogLens\Formats\AbstractFormat
 }
 ```
 
+### Big files
+
+Files bigger than `index_after_mb` (20 MB) show their newest entries right away. The counts, page numbers, timeline and groups fill in a moment later, while you already read.
+
+To do this, Log Lens saves a small index of the file in `storage/framework/cache/loglens`: how many entries of each level there are, per hour, and where every 256th entry starts. The first visit reads the whole file once (about 20 seconds for 600 MB, using under 10 MB of memory). After that, only the lines added since the last visit are read, so every page, level, group and time range opens in a split second.
+
+The index is safe to delete; it is built again on the next visit. A file that was emptied or replaced is noticed and counted again.
+
 ## For developers
 
 ### JSON API
@@ -300,7 +307,7 @@ Published views don't get new features when you update, so only publish them if 
 
 ## Upgrading
 
-From 1.0, run `composer update laxmidhar/log-lens`. Nothing else is needed:
+From 1.0 or 1.3, run `composer update laxmidhar/log-lens`. Nothing else is needed:
 
 - Your published config keeps working. New settings use their defaults.
 - If you published the 1.0 view, it keeps working, but you won't see the new design. Delete `resources/views/vendor/loglens` to get it.
