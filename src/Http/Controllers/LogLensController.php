@@ -50,21 +50,29 @@ class LogLensController extends Controller
         $filters = Filters::fromRequest($request);
         $view = $request->query('view') === 'groups' ? 'groups' : 'entries';
 
-        $result = $this->parser->parse(
-            $currentFile,
-            $filters + ['groups' => $view === 'groups'],
-            $view === 'groups' ? 1 : $page,
-            $perPage
-        );
-        $stats = $this->parser->stats($currentFile);
+        // A big file first shows its newest entries; the page then asks again with this header for the counts.
+        $filling = $request->hasHeader('X-LogLens-Fill');
+        $args = [$currentFile, $filters + ['groups' => $view === 'groups'], $view === 'groups' ? 1 : $page, $perPage];
+        $result = $filling ? $this->parser->parse(...$args) : $this->parser->page(...$args, complete: false);
+        $ready = (bool) ($result['ready'] ?? true);
+        $statsReady = is_array($result['stats'] ?? null);
+        $stats = $statsReady ? $result['stats'] : array_fill_keys(LogParser::LEVELS, 0);
 
         $selectedEntry = null;
         if ($request->filled('entry') && ctype_digit((string) $request->query('entry'))) {
             $selectedEntry = $this->parser->entryAt($currentFile, (int) $request->query('entry'));
         }
 
-        $total = (int) ($result['total'] ?? 0);
         $currentPage = (int) $result['current_page'];
+        $shown = count($result['entries']);
+        if ($ready) {
+            $total = (int) ($result['total'] ?? 0);
+            $totalPages = (int) $result['total_pages'];
+        } else {
+            // Not counted yet: what is known is this page and whether older entries exist.
+            $total = ($currentPage - 1) * $perPage + $shown;
+            $totalPages = $currentPage + (!empty($result['has_older']) ? 1 : 0);
+        }
 
         $ui = new ViewState([
             'file' => $fileId,
@@ -88,17 +96,17 @@ class LogLensController extends Controller
             'fileSizes' => $fileSizes,
             'logEntries' => $result['entries'],
             'stats' => $stats,
-            'totalPages' => $result['total_pages'],
+            'totalPages' => $totalPages,
             'currentPage' => $currentPage,
             'totalEntries' => $total,
             'filters' => $filters,
 
-            // Added in 1.1.
+            // Added in 1.3.
             'version' => LogLens::VERSION,
             'levels' => LogParser::LEVELS,
-            'pages' => $this->pageWindow($currentPage, (int) $result['total_pages']),
-            'firstItem' => $total === 0 ? 0 : ($currentPage - 1) * $perPage + 1,
-            'lastItem' => min($total, $currentPage * $perPage),
+            'pages' => $ready ? $this->pageWindow($currentPage, $totalPages) : [],
+            'firstItem' => $shown === 0 ? 0 : ($currentPage - 1) * $perPage + 1,
+            'lastItem' => ($currentPage - 1) * $perPage + $shown,
             'fileTotal' => array_sum($stats),
             'hasFiles' => !empty($logFiles),
             'hasFilters' => Filters::active($filters),
@@ -110,13 +118,12 @@ class LogLensController extends Controller
                 && app()->environment('production')
                 && !LogLens::isProtected(),
 
-            // Added in 1.2.
             'ui' => $ui,
             'view' => $view,
             'groups' => $result['groups'] ?? [],
             'groupCount' => (int) ($result['group_count'] ?? 0),
             'otherGroups' => (int) ($result['other_groups'] ?? 0),
-            'timeline' => $result['timeline'] ?? ['unit' => 'hour', 'buckets' => [], 'max' => 0],
+            'timeline' => $result['timeline'] ?? null,
             'searchError' => $result['error'] ?? null,
             'canDelete' => $this->canDelete(),
             'fileSize' => is_file($currentFile) ? (int) filesize($currentFile) : 0,
@@ -124,7 +131,6 @@ class LogLensController extends Controller
             'groupLabel' => $filters['group'] !== '' && isset($result['entries'][0])
                 ? $result['entries'][0]['text'] : null,
 
-            // Added in 1.3.
             'fileId' => $fileId,
             'fileGroups' => $files->grouped(),
             'currentFolder' => $current !== null
@@ -134,6 +140,11 @@ class LogLensController extends Controller
             'perPage' => $perPage,
             'perPageOptions' => $this->perPageOptions(),
             'defaultPerPage' => $this->maxEntries,
+
+            // Added in 1.4. False while a big file is still being counted.
+            'ready' => $ready,
+            'statsReady' => $statsReady,
+            'listKey' => substr(md5(implode(',', array_column($result['entries'], 'offset')) . '|' . $currentPage), 0, 12),
         ]);
     }
 

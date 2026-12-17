@@ -64,10 +64,11 @@
         </div>
     </form>
 
-    <nav class="ll-levels" aria-label="{{ __('loglens::ui.levels_label') }}">
+    @php $counted = $statsReady ?? true; @endphp
+    <nav class="ll-levels" aria-label="{{ __('loglens::ui.levels_label') }}" data-fill="levels">
         <a class="ll-chip" href="{{ $ui->url(['level' => 'all', 'page' => null]) }}"
             @if ($activeLevel === 'all') aria-current="true" @endif>
-            {{ __('loglens::ui.all') }} <span class="ll-chip-count">{{ number_format($fileTotal) }}</span>
+            {{ __('loglens::ui.all') }} <span class="ll-chip-count">{{ $counted ? number_format($fileTotal) : '…' }}</span>
         </a>
         @foreach ($levels as $level)
             @php $count = $stats[$level] ?? 0; @endphp
@@ -76,7 +77,7 @@
                     @if ($activeLevel === $level) aria-current="true" @endif>
                     <span class="ll-dot" aria-hidden="true"></span>
                     {{ __('loglens::ui.levels.' . $level) }}
-                    <span class="ll-chip-count">{{ number_format($count) }}</span>
+                    <span class="ll-chip-count">{{ $counted ? number_format($count) : '…' }}</span>
                 </a>
             @endif
         @endforeach

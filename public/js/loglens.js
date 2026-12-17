@@ -656,5 +656,30 @@
         startLoading(fileLabel(url.searchParams.get('file') || config.file));
     });
 
+    // ---------- Big files ----------
+
+    // A big file shows its newest entries first. Ask again for the counts, page numbers and timeline,
+    // then put them in place. The list stays as it is when it already holds the right entries.
+    function fillCounts() {
+        if (document.body.getAttribute('data-ready') !== '0') return;
+        fetch(window.location.href, { headers: { 'X-LogLens-Fill': '1', 'Accept': 'text/html' }, credentials: 'same-origin' })
+            .then(function (response) { return response.ok ? response.text() : null; })
+            .then(function (html) {
+                if (!html) return;
+                var next = new DOMParser().parseFromString(html, 'text/html');
+                $all('[data-fill]', next).forEach(function (fresh) {
+                    var name = fresh.getAttribute('data-fill');
+                    var old = $('[data-fill="' + name + '"]');
+                    if (!old) return;
+                    if (name === 'list' && old.getAttribute('data-fill-key') === fresh.getAttribute('data-fill-key')) return;
+                    old.replaceWith(document.importNode(fresh, true));
+                });
+                document.body.setAttribute('data-ready', '1');
+                if (currentOffset !== null) markCurrent(currentOffset);
+            })
+            .catch(function () {});
+    }
+
+    fillCounts();
     labelThemeButton(document.documentElement.getAttribute('data-theme') || 'dark');
 })();

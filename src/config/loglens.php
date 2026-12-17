@@ -125,7 +125,15 @@ return [
     'cache_ttl' => 0,
 
     /*
-    | Not used since 1.1. Kept so older published config files still load.
+    | Log files bigger than this many MB show their newest entries right away, before they are counted.
+    | Counts, page numbers and the timeline come from a small index saved in index_path, which only
+    | reads the lines added since the last visit. The index is safe to delete. 0 uses it for every file.
+    */
+    'index_after_mb' => 20,
+    'index_path' => null,
+
+    /*
+    | Not used since 1.3. Kept so older published config files still load.
     */
     'chunk_size' => 8192,
 ];

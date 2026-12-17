@@ -33,7 +33,7 @@
     <script src="{{ AssetController::url('loglens.js') }}" defer></script>
 </head>
 
-<body>
+<body data-ready="{{ ($ready ?? true) ? '1' : '0' }}">
     @include('loglens::partials.icons')
 
     <a class="ll-skip" href="#ll-entries">{{ __('loglens::ui.skip') }}</a>
@@ -86,8 +86,14 @@
                             <span class="ll-format">{{ $format->label() }}</span>
                         @endif
                     </h1>
-                    <p class="ll-panel-meta">
-                        @if ($view === 'groups')
+                    <p class="ll-panel-meta" data-fill="meta">
+                        @if (!($ready ?? true))
+                            @if ($view !== 'groups' && $lastItem > 0)
+                                {!! __('loglens::ui.showing_newest', ['range' => '<strong>' . number_format($firstItem) . '–' . number_format($lastItem) . '</strong>']) !!}
+                                <span aria-hidden="true">·</span>
+                            @endif
+                            <span class="ll-counting">{{ __('loglens::ui.counting') }}</span>
+                        @elseif ($view === 'groups')
                             {!! trans_choice('loglens::ui.group_count', $groupCount, ['n' => '<strong>' . number_format($groupCount) . '</strong>']) !!}
                             {!! trans_choice('loglens::ui.in_entries', $totalEntries, ['n' => '<strong>' . number_format($totalEntries) . '</strong>']) !!}
                         @elseif ($totalEntries > 0)
@@ -184,7 +190,7 @@
                 </div>
             @endif
 
-            @include('loglens::partials.timeline')
+            <div class="ll-fill" data-fill="timeline">@include('loglens::partials.timeline')</div>
 
             <div class="ll-live-pill" data-live-pill hidden>
                 <button type="button" class="ll-btn ll-btn-primary" data-live-show>
@@ -193,7 +199,14 @@
                 </button>
             </div>
 
-            @if ($view === 'groups')
+            <div class="ll-fill" data-fill="list" data-fill-key="{{ $listKey ?? '' }}">
+            @if ($view === 'groups' && !($ready ?? true))
+                <div class="ll-empty" id="ll-entries" tabindex="-1">
+                    <span class="ll-spinner" aria-hidden="true"></span>
+                    <h2>{{ __('loglens::ui.counting') }}</h2>
+                    <p>{{ __('loglens::ui.counting_groups') }}</p>
+                </div>
+            @elseif ($view === 'groups')
                 @include('loglens::partials.groups')
             @elseif (count($logEntries) > 0)
                 <ol class="ll-entries" id="ll-entries" aria-label="{{ __('loglens::ui.entries_label') }}">
@@ -202,9 +215,10 @@
             @else
                 @include('loglens::partials.empty')
             @endif
+            </div>
 
             @if ($view === 'entries')
-                @include('loglens::partials.pagination')
+                <div class="ll-fill" data-fill="pager">@include('loglens::partials.pagination')</div>
             @endif
         </section>
 

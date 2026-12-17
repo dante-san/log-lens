@@ -26,6 +26,18 @@ class LogParser
 
     private const SEVERE = ['emergency' => true, 'alert' => true, 'critical' => true, 'error' => true];
 
+    /** Bytes read at a time when reading a file backwards. */
+    private const CHUNK = 262144;
+
+    /** The index keeps the place of every this-many-th entry, so any page is a short read away. */
+    private const MARK_EVERY = 256;
+
+    /** New bytes a quick page reads to bring a saved index up to date. More than this waits for the full request. */
+    private const QUICK_CATCH_UP = 8388608;
+
+    /** Bump when the index layout changes, so old index files are rebuilt. */
+    private const INDEX_VERSION = 1;
+
     /**
      * @var array<string, array<string, int>>
      */
@@ -73,13 +85,109 @@ class LogParser
                 $filePath, filesize($filePath), filemtime($filePath), json_encode($filters), $page, $perPage,
             ]));
 
-            $result = Cache::remember($key, $ttl, fn () => $this->scan($filePath, $filters, $page, $perPage));
+            $result = Cache::remember($key, $ttl, fn () => $this->page($filePath, $filters, $page, $perPage));
             $this->rememberStats($filePath, $result['stats']);
 
             return $result;
         }
 
-        return $this->scan($filePath, $filters, $page, $perPage);
+        return $this->page($filePath, $filters, $page, $perPage);
+    }
+
+    /**
+     * One page of entries, newest first, plus the counts around it.
+     *
+     * Files under the index_after_mb setting are read in one pass, as parse() always did. Bigger files use
+     * a saved index (counts per level and hour, the place of every 256th entry, groups) that only reads the
+     * lines added since the last visit, so most pages need just a few small reads.
+     *
+     * The first visit to a big file has no index yet. With $complete false the page is then read from the
+     * end of the file, which is quick, and "ready" is false: total and total_pages are null, and stats,
+     * timeline and groups may be null or empty, until the same page is asked for with $complete true.
+     * "has_older" then tells whether older entries exist.
+     *
+     * @param array<string, mixed> $filters
+     * @return array<string, mixed> the keys of parse(), plus ready (bool) and has_older (bool)
+     */
+    public function page(string $filePath, array $filters, int $page, int $perPage, bool $complete = true): array
+    {
+        $page = max(1, $page);
+        $perPage = max(1, $perPage);
+        $done = ['ready' => true, 'has_older' => false];
+
+        clearstatcache(true, $filePath);
+        if (!is_file($filePath) || filesize($filePath) === 0) {
+            return $this->emptyResult() + $done;
+        }
+
+        if (filesize($filePath) < $this->indexAfter()) {
+            return $this->scan($filePath, $filters, $page, $perPage) + $done;
+        }
+
+        $f = $this->normaliseFilters($filters);
+        $levelKey = in_array($f['level'], ['', 'all'], true) ? '*' : $f['level'];
+        $searching = $f['pattern'] !== null || $f['include'] !== [] || $f['exclude'] !== [];
+        $timed = $f['date'] !== '' || $f['from'] !== '' || $f['to'] !== '';
+
+        $index = $this->index($filePath, $complete);
+        if ($index === null) {
+            return $this->quick($filePath, $f, $page, $perPage, null);
+        }
+
+        $known = ['stats' => $this->statsOf($index), 'error' => $f['regex_error']] + $done;
+        if (!$searching) {
+            $known['timeline'] = $this->timeline($this->hoursOf($index, $levelKey));
+        }
+
+        // A search can match anything, so only a full read gives its count.
+        if ($searching) {
+            return $complete
+                ? array_merge($this->scan($filePath, $filters, $page, $perPage), $known)
+                : $this->quick($filePath, $f, $page, $perPage, $index);
+        }
+
+        // A time range: only the part of the file written in those hours is read.
+        if ($timed) {
+            [$start, $end] = $this->window($index, $f);
+            if ($start === null) {
+                return array_merge($this->emptyResult(), $known);
+            }
+            if (!$complete && $end - $start > $this->indexAfter()) {
+                return $this->quick($filePath, $f, $page, $perPage, $index, $start, $end);
+            }
+
+            return array_merge($this->scan($filePath, $filters, $page, $perPage, $start, $end), $known);
+        }
+
+        // One group: only the part between its first and last entry is read.
+        if ($f['group'] !== '') {
+            $group = $index['groups'][$f['group']] ?? null;
+            if ($group === null) {
+                // Past the group limit, so not in the index.
+                return $complete
+                    ? array_merge($this->scan($filePath, $filters, $page, $perPage), $known)
+                    : $this->quick($filePath, $f, $page, $perPage, $index);
+            }
+
+            $total = ($levelKey === '*' || $levelKey === $group['level']) ? (int) $group['count'] : 0;
+            $page = min($page, max(1, (int) ceil($total / $perPage)));
+            $found = $total === 0 ? ['entries' => []] : $this->fromEnd(
+                $filePath, $f, $page, $perPage, (int) $group['first_offset'], $this->entryEnd($filePath, (int) $group['last_offset'])
+            );
+
+            return array_merge($this->emptyResult(), $this->result($found['entries'], $total, $page, $perPage), $known, $this->groupList($index, $levelKey));
+        }
+
+        $total = $levelKey === '*' ? (int) $index['count'] : (int) ($index['levels'][$levelKey] ?? 0);
+        $page = min($page, max(1, (int) ceil($total / $perPage)));
+        $entries = $total > 0 ? $this->readByMarks($filePath, $index, $levelKey, $page, $perPage, $total) : [];
+
+        return array_merge(
+            $this->emptyResult(),
+            $this->result($entries, $total, $page, $perPage),
+            $known,
+            $f['with_groups'] ? $this->groupList($index, $levelKey) : []
+        );
     }
 
     /**
@@ -93,6 +201,10 @@ class LogParser
 
         if (!is_file($filePath) || filesize($filePath) === 0) {
             return $stats;
+        }
+
+        if (filesize($filePath) >= $this->indexAfter()) {
+            return $this->statsOf($this->index($filePath, true) ?? []);
         }
 
         $memoKey = $this->memoKey($filePath);
@@ -357,6 +469,87 @@ class LogParser
     }
 
     /**
+     * Stream entries newest first, reading the file backwards from $end (default: its end) down to $start.
+     *
+     * @return \Generator<int, array{timestamp:string, level:string, message:string, context:string, offset:int, env:string, raw:string, format:string}>
+     */
+    public function entriesBackward(string $filePath, ?int $end = null, int $start = 0): \Generator
+    {
+        $format = $this->formatFor($filePath);
+        $name = $format->name();
+        $fast = get_class($format) === LaravelFormat::class;
+
+        $handle = @fopen($filePath, 'r');
+        if (!$handle) {
+            return;
+        }
+
+        try {
+            clearstatcache(true, $filePath);
+            $pos = min($end ?? PHP_INT_MAX, (int) filesize($filePath));
+            $carry = '';
+            $context = []; // lines under the entry being read, newest first
+
+            while ($pos > $start) {
+                $read = min(self::CHUNK, $pos - $start);
+                $pos -= $read;
+                fseek($handle, $pos);
+                $lines = explode("\n", fread($handle, $read) . $carry);
+
+                // The first piece may be the end of a line that starts in the part before this one.
+                $at = $pos;
+                $carry = '';
+                if ($pos > $start) {
+                    $carry = array_shift($lines);
+                    $at += strlen($carry) + 1;
+                }
+
+                $offsets = [];
+                foreach ($lines as $i => $line) {
+                    $offsets[$i] = $at;
+                    $at += strlen($line) + 1;
+                }
+
+                for ($i = count($lines) - 1; $i >= 0; $i--) {
+                    $line = rtrim($lines[$i], "\r");
+                    if (trim($line) === '') {
+                        continue;
+                    }
+
+                    $entry = null;
+                    if ($fast) {
+                        if ($line[0] === '[' && preg_match(self::HEADER_PATTERN, $line, $m)) {
+                            $entry = [
+                                'timestamp' => $m[1], 'level' => strtoupper($m[3]), 'message' => $m[4], 'context' => '',
+                                'offset' => $offsets[$i], 'env' => $m[2], 'raw' => $line, 'format' => 'laravel',
+                            ];
+                        }
+                    } elseif (($parts = $format->start($line)) !== null) {
+                        $entry = $this->makeEntry($parts, $offsets[$i], $line, $name);
+                    }
+
+                    if ($entry === null) {
+                        // Keep memory in check for files with very long blocks and no entry lines.
+                        if (count($context) < 20000) {
+                            $context[] = $line;
+                        }
+                        continue;
+                    }
+
+                    if ($context !== []) {
+                        $entry['context'] .= implode("\n", array_reverse($context)) . "\n";
+                        $context = [];
+                    }
+
+                    yield $entry;
+                }
+            }
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /**
      * Short id shared by entries with the same level and the same message once numbers, ids and quoted values are removed.
      *
      * @param array<string, mixed> $entry
@@ -398,7 +591,7 @@ class LogParser
      * @param array<string, mixed> $filters
      * @return array{entries: array<int, array<string, mixed>>, total:int, total_pages:int, current_page:int, stats: array<string, int>, groups: array<int, array<string, mixed>>, timeline: array<string, mixed>, error: ?string}
      */
-    private function scan(string $filePath, array $filters, int $page, int $perPage): array
+    private function scan(string $filePath, array $filters, int $page, int $perPage, int $start = 0, ?int $end = null): array
     {
         $stats = $this->blankStats();
         $filters = $this->normaliseFilters($filters);
@@ -413,7 +606,11 @@ class LogParser
         $groups = [];
         $otherGroups = 0;
 
-        foreach ($this->entries($filePath) as $entry) {
+        foreach ($this->entries($filePath, $start) as $entry) {
+            if ($end !== null && $entry['offset'] >= $end) {
+                break;
+            }
+
             $level = strtolower($entry['level']);
             if (isset($stats[$level])) {
                 $stats[$level]++;
@@ -473,7 +670,9 @@ class LogParser
             $total++;
         }
 
-        $this->rememberStats($filePath, $stats);
+        if ($start === 0 && $end === null) {
+            $this->rememberStats($filePath, $stats);
+        }
 
         $groups = array_values($groups);
         usort($groups, fn ($a, $b) => [$b['count'], $b['last']] <=> [$a['count'], $a['last']]);
@@ -494,7 +693,7 @@ class LogParser
 
         if ($page > $totalPages) {
             // Asked for a page past the end: show the last (oldest) page, as 1.0 did.
-            return $this->scan($filePath, $filters['raw'], $totalPages, $perPage);
+            return $this->scan($filePath, $filters['raw'], $totalPages, $perPage, $start, $end);
         }
 
         // Matches with index (counting from the oldest) in [$from, $to] belong to this page.
@@ -524,6 +723,484 @@ class LogParser
             'current_page' => $page,
             'stats' => $stats,
         ], $extra);
+    }
+
+    /**
+     * Files this big or bigger use the saved index. From config "index_after_mb".
+     */
+    private function indexAfter(): int
+    {
+        return (int) round(max(0.0, (float) config('loglens.index_after_mb', 20)) * 1048576);
+    }
+
+    /**
+     * The saved index of a file, brought up to date with the lines added since it was saved.
+     *
+     * Returns null when $complete is false and that would take long: no index yet, a lot was added, or
+     * another request is building it right now.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function index(string $filePath, bool $complete): ?array
+    {
+        $store = app(IndexStore::class);
+        $key = md5((realpath($filePath) ?: $filePath) . '|' . $this->formatFor($filePath)->name() . '|' . self::INDEX_VERSION);
+
+        clearstatcache(true, $filePath);
+        $size = (int) filesize($filePath);
+        $end = $this->lastLineEnd($filePath, $size);
+
+        $state = $this->usable($filePath, $size, $store->load($key));
+        if ($state !== null && $state['pos'] >= $end) {
+            return $state;
+        }
+
+        $missing = $end - ($state['pos'] ?? 0);
+        if (!$complete && $missing > (int) config('loglens.quick_catch_up', self::QUICK_CATCH_UP)) {
+            return null;
+        }
+
+        $lock = $store->lock($key, $complete);
+        if ($lock === null && !$complete) {
+            return null;
+        }
+
+        try {
+            // Another request may have saved it while this one waited for the lock.
+            $saved = $this->usable($filePath, $size, $store->load($key));
+            if ($saved !== null && $saved['pos'] >= $end) {
+                return $saved;
+            }
+
+            // Reading a very big file once can outlast PHP's time limit. Finish and save it even if the
+            // page is closed, so the work is not lost.
+            if ($complete && $end - ($saved['pos'] ?? 0) > $this->indexAfter()) {
+                if (function_exists('set_time_limit')) {
+                    @set_time_limit(0);
+                }
+                ignore_user_abort(true);
+            }
+
+            $state = $this->extendIndex($filePath, $saved ?? $this->blankIndex($filePath, $size), $end);
+            $store->save($key, $state);
+
+            return $state;
+        } finally {
+            $store->unlock($lock ?? false);
+        }
+    }
+
+    /**
+     * A loaded index, or null when it can't be used: old layout, or the file was emptied or replaced.
+     *
+     * @param array<string, mixed>|null $state
+     * @return array<string, mixed>|null
+     */
+    private function usable(string $filePath, int $size, ?array $state): ?array
+    {
+        if ($state === null || ($state['v'] ?? 0) !== self::INDEX_VERSION || $state['pos'] > $size) {
+            return null;
+        }
+
+        return $this->head($filePath, (int) $state['head_len']) === $state['head'] ? $state : null;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function blankIndex(string $filePath, int $size): array
+    {
+        $length = min(4096, $size);
+
+        return [
+            'v' => self::INDEX_VERSION,
+            'pos' => 0,
+            'head' => $this->head($filePath, $length),
+            'head_len' => $length,
+            'count' => 0,
+            'levels' => [],
+            'hours' => [],
+            'marks' => ['*' => []],
+            'groups' => [],
+            'other_groups' => 0,
+        ];
+    }
+
+    /**
+     * A short fingerprint of the start of the file, to notice when it was replaced by another one.
+     */
+    private function head(string $filePath, int $length): string
+    {
+        $handle = @fopen($filePath, 'r');
+        if (!$handle) {
+            return '';
+        }
+        $bytes = $length > 0 ? (string) fread($handle, $length) : '';
+        fclose($handle);
+
+        return md5($bytes);
+    }
+
+    /**
+     * Where the last full line of the file ends. A line still being written is left for later.
+     */
+    private function lastLineEnd(string $filePath, int $size): int
+    {
+        $handle = @fopen($filePath, 'r');
+        if (!$handle) {
+            return 0;
+        }
+
+        try {
+            $pos = $size;
+            while ($pos > 0) {
+                $read = min(65536, $pos);
+                $pos -= $read;
+                fseek($handle, $pos);
+                $cut = strrpos((string) fread($handle, $read), "\n");
+                if ($cut !== false) {
+                    return $pos + $cut + 1;
+                }
+            }
+
+            return 0;
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /**
+     * Read the entry lines between the index's position and $end, and add them to the index.
+     *
+     * @param array<string, mixed> $state
+     * @return array<string, mixed>
+     */
+    private function extendIndex(string $filePath, array $state, int $end): array
+    {
+        $format = $this->formatFor($filePath);
+        $fast = get_class($format) === LaravelFormat::class;
+        $every = self::MARK_EVERY;
+
+        $handle = @fopen($filePath, 'r');
+        if (!$handle) {
+            return $state;
+        }
+
+        try {
+            fseek($handle, (int) $state['pos']);
+            while (($offset = (int) ftell($handle)) < $end && ($line = fgets($handle)) !== false) {
+                $line = rtrim($line, "\r\n");
+                if ($line === '' || trim($line) === '') {
+                    continue;
+                }
+
+                if ($fast) {
+                    if ($line[0] !== '[' || !preg_match(self::HEADER_PATTERN, $line, $m)) {
+                        continue;
+                    }
+                    [$timestamp, $level, $message] = [$m[1], strtolower($m[3]), $m[4]];
+                } else {
+                    $parts = $format->start($line);
+                    if ($parts === null) {
+                        continue;
+                    }
+                    [$timestamp, $level, $message] = [$parts['timestamp'], strtolower($parts['level']), $parts['message']];
+                }
+
+                if ($state['count'] % $every === 0) {
+                    $state['marks']['*'][] = $offset;
+                }
+                $state['count']++;
+
+                $seen = $state['levels'][$level] ?? 0;
+                if ($seen % $every === 0) {
+                    $state['marks'][$level][] = $offset;
+                }
+                $state['levels'][$level] = $seen + 1;
+
+                $hour = substr($this->normalTime($timestamp), 0, 13);
+                if (!isset($state['hours'][$hour])) {
+                    $state['hours'][$hour] = ['first' => $offset, 'n' => []];
+                }
+                $state['hours'][$hour]['n'][$level] = ($state['hours'][$hour]['n'][$level] ?? 0) + 1;
+
+                $entry = ['level' => strtoupper($level), 'message' => $message];
+                $hash = $this->groupHash($entry);
+                if (isset($state['groups'][$hash])) {
+                    $group = &$state['groups'][$hash];
+                    $group['count']++;
+                    $group['last'] = $timestamp;
+                    $group['last_offset'] = $offset;
+                    unset($group);
+                } elseif (count($state['groups']) < self::MAX_GROUPS) {
+                    $state['groups'][$hash] = [
+                        'hash' => $hash,
+                        'level' => $level,
+                        'message' => mb_substr($this->messageOnly($message), 0, 300),
+                        'count' => 1,
+                        'first' => $timestamp,
+                        'last' => $timestamp,
+                        'first_offset' => $offset,
+                        'last_offset' => $offset,
+                    ];
+                } else {
+                    $state['other_groups']++;
+                }
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        $state['pos'] = $end;
+
+        return $state;
+    }
+
+    /**
+     * @param array<string, mixed> $index
+     * @return array<string, int>
+     */
+    private function statsOf(array $index): array
+    {
+        $stats = $this->blankStats();
+        foreach ($stats as $level => $count) {
+            $stats[$level] = (int) ($index['levels'][$level] ?? 0);
+        }
+
+        return $stats;
+    }
+
+    /**
+     * Hourly counts for the timeline, for all levels ("*") or one.
+     *
+     * @param array<string, mixed> $index
+     * @return array<string, array{total:int, error:int, warning:int}>
+     */
+    private function hoursOf(array $index, string $levelKey): array
+    {
+        $hours = [];
+        foreach ($index['hours'] as $hour => $data) {
+            $counts = ['total' => 0, 'error' => 0, 'warning' => 0];
+            foreach ($data['n'] as $level => $n) {
+                if ($levelKey !== '*' && $level !== $levelKey) {
+                    continue;
+                }
+                $counts['total'] += $n;
+                if (isset(self::SEVERE[$level])) {
+                    $counts['error'] += $n;
+                } elseif ($level === 'warning') {
+                    $counts['warning'] += $n;
+                }
+            }
+            if ($counts['total'] > 0) {
+                $hours[$hour] = $counts;
+            }
+        }
+
+        return $hours;
+    }
+
+    /**
+     * The part of the file written in the hours of a time filter: [start, end], or [null, null] when none.
+     *
+     * @param array<string, mixed> $index
+     * @param array<string, mixed> $f
+     * @return array{0: ?int, 1: ?int}
+     */
+    private function window(array $index, array $f): array
+    {
+        $lows = array_filter([$f['from'], $f['date'] !== '' ? $f['date'] . ' 00:00:00' : '']);
+        $highs = array_filter([$f['to'], $f['date'] !== '' ? $f['date'] . ' 23:59:59' : '']);
+        $low = $lows !== [] ? substr(max($lows), 0, 13) : '';
+        $high = $highs !== [] ? substr(min($highs), 0, 13) : '';
+
+        $start = null;
+        foreach ($index['hours'] as $hour => $data) {
+            $hour = (string) $hour;
+            if (($low === '' || strcmp($hour, $low) >= 0) && ($high === '' || strcmp($hour, $high) <= 0)) {
+                $start = $start === null ? $data['first'] : min($start, $data['first']);
+            }
+        }
+        if ($start === null) {
+            return [null, null];
+        }
+
+        // Logs are written in time order, so the range ends where the first later hour starts.
+        $end = (int) $index['pos'];
+        if ($high !== '') {
+            foreach ($index['hours'] as $hour => $data) {
+                if (strcmp((string) $hour, $high) > 0 && $data['first'] > $start) {
+                    $end = min($end, (int) $data['first']);
+                }
+            }
+        }
+
+        return [(int) $start, $end];
+    }
+
+    /**
+     * The groups for the grouped view, for all levels ("*") or one, most common first.
+     *
+     * @param array<string, mixed> $index
+     * @return array{groups: array<int, array<string, mixed>>, group_count: int, other_groups: int}
+     */
+    private function groupList(array $index, string $levelKey): array
+    {
+        $groups = [];
+        foreach ($index['groups'] as $group) {
+            if ($levelKey === '*' || $group['level'] === $levelKey) {
+                $groups[] = $group;
+            }
+        }
+        usort($groups, fn ($a, $b) => [$b['count'], $b['last']] <=> [$a['count'], $a['last']]);
+
+        return [
+            'groups' => array_slice($groups, 0, 100),
+            'group_count' => count($groups),
+            'other_groups' => $levelKey === '*' ? (int) $index['other_groups'] : 0,
+        ];
+    }
+
+    /**
+     * One page of entries for all levels ("*") or one, using the saved places of every 256th entry.
+     *
+     * @param array<string, mixed> $index
+     * @return array<int, array<string, mixed>>
+     */
+    private function readByMarks(string $filePath, array $index, string $levelKey, int $page, int $perPage, int $total): array
+    {
+        // Counting from the oldest entry, this page holds entries $from to $to.
+        $to = $total - 1 - ($page - 1) * $perPage;
+        $from = max(0, $to - $perPage + 1);
+        $mark = intdiv($from, self::MARK_EVERY);
+        $offset = $index['marks'][$levelKey][$mark] ?? null;
+        if ($offset === null) {
+            return [];
+        }
+
+        $n = $mark * self::MARK_EVERY;
+        $entries = [];
+        foreach ($this->entries($filePath, (int) $offset) as $entry) {
+            if ($levelKey !== '*' && strtolower($entry['level']) !== $levelKey) {
+                continue;
+            }
+            if ($n >= $from) {
+                $entries[] = $this->enrich($entry);
+            }
+            if (++$n > $to) {
+                break;
+            }
+        }
+
+        return array_reverse($entries);
+    }
+
+    /**
+     * Read one page from the end of the file (or of the part from $start to $end), without counting
+     * everything. Returns the entries and whether older ones exist.
+     *
+     * @param array<string, mixed> $f
+     * @return array{entries: array<int, array<string, mixed>>, has_older: bool}
+     */
+    private function fromEnd(string $filePath, array $f, int $page, int $perPage, int $start = 0, ?int $end = null): array
+    {
+        $skip = ($page - 1) * $perPage;
+        $lows = array_filter([$f['from'], $f['date'] !== '' ? $f['date'] . ' 00:00:00' : '']);
+        $floor = $lows !== [] ? max($lows) : '';
+        $entries = [];
+        $older = false;
+
+        foreach ($this->entriesBackward($filePath, $end, $start) as $entry) {
+            // Logs are written in time order: past the start of the range, nothing older can match.
+            if ($floor !== '' && strcmp($this->normalTime($entry['timestamp']), $floor) < 0) {
+                break;
+            }
+            if (!$this->matchesBase($entry, $f) || !$this->matchesTime($entry, $f)
+                || ($f['group'] !== '' && $this->groupHash($entry) !== $f['group'])) {
+                continue;
+            }
+            if ($skip > 0) {
+                $skip--;
+                continue;
+            }
+            if (count($entries) === $perPage) {
+                $older = true;
+                break;
+            }
+            $entries[] = $this->enrich($entry);
+        }
+
+        return ['entries' => $entries, 'has_older' => $older];
+    }
+
+    /**
+     * A page read from the end before the counts are known.
+     *
+     * @param array<string, mixed> $f
+     * @param array<string, mixed>|null $index
+     * @return array<string, mixed>
+     */
+    private function quick(string $filePath, array $f, int $page, int $perPage, ?array $index, int $start = 0, ?int $end = null): array
+    {
+        $found = $this->fromEnd($filePath, $f, $page, $perPage, $start, $end);
+        $searching = $f['pattern'] !== null || $f['include'] !== [] || $f['exclude'] !== [];
+        $levelKey = in_array($f['level'], ['', 'all'], true) ? '*' : $f['level'];
+
+        return array_merge($this->emptyResult(), [
+            'entries' => $found['entries'],
+            'total' => null,
+            'total_pages' => null,
+            'current_page' => $page,
+            'stats' => $index !== null ? $this->statsOf($index) : null,
+            'timeline' => ($index !== null && !$searching) ? $this->timeline($this->hoursOf($index, $levelKey)) : null,
+            'error' => $f['regex_error'],
+            'ready' => false,
+            'has_older' => $found['has_older'],
+        ]);
+    }
+
+    /**
+     * Where the entry that starts at $offset ends: the start of the next entry, or the end of the file.
+     */
+    private function entryEnd(string $filePath, int $offset): int
+    {
+        $format = $this->formatFor($filePath);
+        $handle = @fopen($filePath, 'r');
+        if (!$handle) {
+            return $offset;
+        }
+
+        try {
+            fseek($handle, $offset);
+            fgets($handle);
+            while (true) {
+                $at = (int) ftell($handle);
+                $line = fgets($handle);
+                if ($line === false) {
+                    return $at;
+                }
+                $line = rtrim($line, "\r\n");
+                if (trim($line) !== '' && $format->start($line) !== null) {
+                    return $at;
+                }
+            }
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $entries
+     * @return array{entries: array<int, array<string, mixed>>, total: int, total_pages: int, current_page: int}
+     */
+    private function result(array $entries, int $total, int $page, int $perPage): array
+    {
+        return [
+            'entries' => $entries,
+            'total' => $total,
+            'total_pages' => max(1, (int) ceil($total / $perPage)),
+            'current_page' => $page,
+        ];
     }
 
     /**
