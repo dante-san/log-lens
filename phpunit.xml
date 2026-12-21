@@ -9,6 +9,12 @@
             <directory>tests</directory>
         </testsuite>
     </testsuites>
+    <groups>
+        <exclude>
+            <!-- Speed and memory numbers, run on their own: see tests/Bench/BenchTest.php -->
+            <group>bench</group>
+        </exclude>
+    </groups>
     <source>
         <include>
             <directory>src</directory>
