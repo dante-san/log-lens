@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.0 — 2027-01-01
+
+Nothing in it breaks 1.0, 1.3 or 1.4 setups. Old links keep working.
+
+### Added
+- **Pick several levels.** Level chips turn on and off, so you can see errors and warnings together (`?level=error,warning`). **All** clears them. Going from only errors to only warnings now takes two clicks.
+- **Hide entries like this.** A button in the entry details hides every entry with the same message. A line above the list says how many messages are hidden and brings them back. Up to 20 messages, kept in the link (`?hide=`).
+- **Quick times**: Last hour, Today and Last 7 days next to From and To.
+- **Copy buttons** on the message, the extra details and the stack trace.
+- `php artisan loglens:prune` deletes log files that have not changed for 30 days (or `--days=`). It asks first, and only looks in the first folder unless you add `--all-folders`.
+- `php artisan loglens:stats` shows how many entries of each level a file has.
+- The API takes several levels and `hide` too.
+
+### Fixed
+- Live showed new entries from every group while one group was open.
+- Live now says so when some new entries were left out because too many arrived at once.
+- The timeline text could not be translated.
+
+### Changed
+- Live reads a limited amount at a time, so a log that grows very fast can't slow the page down.
+- A search pattern that takes far too much work stops sooner.
+
 ## 1.4.0 — 2026-12-17
 
 Nothing in it breaks 1.0 or 1.3 setups.
