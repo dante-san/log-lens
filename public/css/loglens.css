@@ -1,4 +1,4 @@
-/* Log Lens 1.3 — served by the package at {prefix}/_assets/loglens.css */
+/* Log Lens 1.5 — served by the package at {prefix}/_assets/loglens.css */
 
 @font-face { font-family: "Outfit"; src: url("Outfit-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Outfit"; src: url("Outfit-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
@@ -392,7 +392,26 @@ mark {
 
 .ll-field-submit .ll-btn { min-height: 40px; }
 
-/* Level chips */
+/* Level chips on the left, quick times on the right */
+
+.ll-filter-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-width: 0; }
+.ll-filter-row > * { min-width: 0; }
+.ll-quick { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.ll-quick a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-size: 13.5px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.ll-quick a:hover { background: var(--surface-3); color: var(--text); }
+.ll-quick a[aria-current="true"] { background: var(--accent-soft); color: var(--accent); }
+
 
 .ll-levels {
     display: flex;
@@ -1019,7 +1038,9 @@ a.ll-page:hover { border-color: var(--accent); background: var(--surface-2); }
     padding: var(--space-3) var(--space-4);
 }
 .ll-drawer-head { border-bottom: 1px solid var(--border); }
-.ll-drawer-foot { justify-content: flex-end; border-top: 1px solid var(--border); }
+.ll-drawer-foot { flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); border-top: 1px solid var(--border); }
+.ll-btn-hide { margin-right: auto; border-color: transparent; background: transparent; color: var(--text-muted); padding: 0 var(--space-2); }
+.ll-btn-hide:hover { color: var(--text); }
 .ll-drawer-title { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .ll-drawer-title h2 { font-size: 17px; font-weight: 600; }
 .ll-drawer-tools { display: flex; gap: var(--space-1); }
@@ -1049,6 +1070,27 @@ a.ll-page:hover { border-color: var(--accent); background: var(--surface-2); }
 }
 .ll-exception-class { color: var(--lv-error); font-family: var(--font-mono); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .ll-exception-where { margin-top: 2px; color: var(--text-muted); font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+
+.ll-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: 6px; }
+.ll-detail-section .ll-section-head h3 { margin-bottom: 0; }
+.ll-copy-part {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.ll-copy-part:hover { background: var(--surface-3); color: var(--text); }
+.ll-copy-part .ll-icon { width: 14px; height: 14px; }
 
 .ll-detail-section h3 {
     margin-bottom: var(--space-2);
@@ -1243,9 +1285,14 @@ a.ll-page:hover { border-color: var(--accent); background: var(--surface-2); }
 }
 
 @media (max-width: 520px) {
+    .ll-drawer-foot { justify-content: stretch; }
+    .ll-drawer-foot .ll-btn { flex: 1; justify-content: center; }
+    .ll-drawer-foot .ll-btn-hide { flex-basis: 100%; }
     .ll-field-time { grid-column: 1 / -1; }
     .ll-field-submit .ll-btn { width: 100%; }
     .ll-levels {
+        flex: none;
+        width: calc(100% + var(--space-4) * 2);
         flex-wrap: nowrap;
         overflow-x: auto;
         margin: 0 calc(var(--space-4) * -1);

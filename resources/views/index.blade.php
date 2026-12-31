@@ -4,7 +4,9 @@
 
     $fileName = basename($currentFile);
     $fileId = $fileId ?? $fileName;
-    $activeLevel = $filters['level'] ?? 'all';
+    $activeLevels = $ui->levels();
+    $hiddenCount = count(array_filter(explode(',', $filters['hide'] ?? '')));
+    $narrowed = \Laxmidhar\LogLens\Support\Filters::active(['hide' => ''] + $filters);
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
@@ -149,9 +151,10 @@
 
                 @if ($hasFilters)
                     <div class="ll-filter-note">
+                        @if ($narrowed)
                         <span>
                             {{ __('loglens::ui.showing_only') }}
-                            @if ($activeLevel !== 'all') <strong>{{ __('loglens::ui.levels.' . $activeLevel) }}</strong>@endif
+                            @if ($activeLevels !== []) <strong>{{ implode(', ', array_map(fn ($level) => __('loglens::ui.levels')[$level] ?? $level, $activeLevels)) }}</strong>@endif
                             @if (($filters['search'] ?? '') !== '') <strong>“{{ $filters['search'] }}”</strong>@if ($filters['regex'] === '1') {{ __('loglens::ui.pattern_note') }}@endif @endif
                             @if ($filters['from'] !== '' || $filters['to'] !== '')
                                 <strong>{{ $filters['from'] !== '' ? str_replace('T', ' ', $filters['from']) : __('loglens::ui.range_start') }}
@@ -159,7 +162,14 @@
                             @endif
                             @if ($filters['group'] !== '') <strong>{{ __('loglens::ui.one_group') }}</strong>@endif
                         </span>
+                        @endif
+                        @if ($hiddenCount > 0)
+                            <span>{{ trans_choice('loglens::ui.hidden', $hiddenCount, ['n' => $hiddenCount]) }}
+                                <a class="ll-link" href="{{ $ui->url(['hide' => null, 'page' => null]) }}">{{ __('loglens::ui.show_hidden') }}</a></span>
+                        @endif
+                        @if ($narrowed)
                         <a class="ll-link" href="{{ LogFiles::route('loglens.index', $fileId, $view === 'groups' ? ['view' => 'groups'] : []) }}">{{ __('loglens::ui.clear_filters') }}</a>
+                        @endif
                     </div>
                 @endif
                 @if ($view === 'entries')
@@ -251,7 +261,7 @@
         'tailUrl' => route('loglens.tail'),
         'size' => $fileSize,
         'liveInterval' => $liveInterval,
-        'filters' => array_intersect_key($ui->query(), array_flip(['level', 'search', 'regex', 'from', 'to'])),
+        'filters' => array_intersect_key($ui->query(), array_flip(['level', 'search', 'regex', 'from', 'to', 'group', 'hide'])),
         'text' => __('loglens::ui.js'),
     ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
 </body>

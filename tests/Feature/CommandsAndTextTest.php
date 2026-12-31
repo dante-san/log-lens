@@ -78,6 +78,9 @@ it('shows the page in another language', function () {
         'ui.all_entries' => 'Alle Einträge',
         'ui.levels.error' => 'Fehler',
         'ui.js.live_on' => 'Live ist an.',
+        'ui.per_unit' => 'Einträge pro :unit',
+        'ui.units.6 hours' => '6 Stunden',
+        'ui.click_bar' => 'Klick auf einen Balken',
     ], 'de', 'loglens');
     app()->setLocale('de');
 
@@ -88,6 +91,8 @@ it('shows the page in another language', function () {
         ->assertSee('Alle Einträge')
         ->assertSee('Fehler')
         ->assertSee('Live ist an.')
+        ->assertSee('Einträge pro 6 Stunden')
+        ->assertSee('Klick auf einen Balken')
         // Text that has no translation falls back to English.
         ->assertSee('Grouped');
 });

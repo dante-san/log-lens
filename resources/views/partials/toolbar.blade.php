@@ -50,7 +50,7 @@
             <input type="datetime-local" id="ll-to" name="to" value="{{ $filters['to'] ?? '' }}" data-autosubmit>
         </div>
 
-        @foreach (['level' => $filters['level'] ?? 'all', 'view' => $view, 'group' => $filters['group'] ?? ''] as $name => $value)
+        @foreach (['level' => $filters['level'] ?? 'all', 'view' => $view, 'group' => $filters['group'] ?? '', 'hide' => $filters['hide'] ?? ''] as $name => $value)
             @if ($value !== '' && $value !== 'all' && $value !== 'entries')
                 <input type="hidden" name="{{ $name }}" value="{{ $value }}">
             @endif
@@ -64,17 +64,28 @@
         </div>
     </form>
 
-    @php $counted = $statsReady ?? true; @endphp
+    @php
+        $counted = $statsReady ?? true;
+        $quickTimes = [
+            'hour' => now()->subHour()->format('Y-m-d\TH:i'),
+            'today' => now()->startOfDay()->format('Y-m-d\TH:i'),
+            'week' => now()->subDays(7)->format('Y-m-d\TH:i'),
+        ];
+    @endphp
+    <div class="ll-filter-row">
     <nav class="ll-levels" aria-label="{{ __('loglens::ui.levels_label') }}" data-fill="levels">
         <a class="ll-chip" href="{{ $ui->url(['level' => 'all', 'page' => null]) }}"
-            @if ($activeLevel === 'all') aria-current="true" @endif>
+            @if ($ui->levels() === []) aria-current="true" @endif>
             {{ __('loglens::ui.all') }} <span class="ll-chip-count">{{ $counted ? number_format($fileTotal) : '…' }}</span>
         </a>
         @foreach ($levels as $level)
-            @php $count = $stats[$level] ?? 0; @endphp
-            @if ($count > 0 || in_array($level, ['error', 'warning', 'info', 'debug'], true) || $activeLevel === $level)
-                <a class="ll-chip ll-chip-{{ $level }}" href="{{ $ui->url(['level' => $level, 'page' => null]) }}"
-                    @if ($activeLevel === $level) aria-current="true" @endif>
+            @php
+                $count = $stats[$level] ?? 0;
+                $picked = in_array($level, $ui->levels(), true);
+            @endphp
+            @if ($count > 0 || in_array($level, ['error', 'warning', 'info', 'debug'], true) || $picked)
+                <a class="ll-chip ll-chip-{{ $level }}" href="{{ $ui->url(['level' => $ui->toggleLevel($level), 'page' => null]) }}"
+                    @if ($picked) aria-current="true" @endif>
                     <span class="ll-dot" aria-hidden="true"></span>
                     {{ __('loglens::ui.levels.' . $level) }}
                     <span class="ll-chip-count">{{ $counted ? number_format($count) : '…' }}</span>
@@ -82,4 +93,14 @@
             @endif
         @endforeach
     </nav>
+    @if ($hasFiles)
+        <nav class="ll-quick" aria-label="{{ __('loglens::ui.quick_label') }}">
+            @foreach ($quickTimes as $key => $start)
+                @php $picked = ($filters['from'] ?? '') === $start && ($filters['to'] ?? '') === ''; @endphp
+                <a href="{{ $ui->url(['from' => $picked ? null : $start, 'to' => null, 'page' => null]) }}"
+                    @if ($picked) aria-current="true" @endif>{{ __('loglens::ui.quick.' . $key) }}</a>
+            @endforeach
+        </nav>
+    @endif
+    </div>
 </div>

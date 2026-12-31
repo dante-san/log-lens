@@ -1,4 +1,4 @@
-/* Log Lens 1.4 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
+/* Log Lens 1.5 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
 (function () {
     'use strict';
 
@@ -229,6 +229,21 @@
         }
     }
 
+    // Leave every entry like the open one out of the list. The address keeps the choice, so it can be shared.
+    function hideLike() {
+        var field = $('[data-field="group"]', drawer);
+        if (!field || !field.textContent) return;
+        var hash = field.textContent;
+        var url = new URL(window.location.href);
+        var hidden = (url.searchParams.get('hide') || '').split(',').filter(function (h) { return h && h !== hash; });
+        url.searchParams.set('hide', hidden.concat(hash).slice(-20).join(','));
+        url.searchParams.delete('entry');
+        url.searchParams.delete('page');
+        if (url.searchParams.get('group') === hash) url.searchParams.delete('group');
+        startLoading();
+        window.location.href = url.toString();
+    }
+
     // ---------- Upload ----------
 
     function upload(input) {
@@ -302,6 +317,11 @@
 
         if (target.closest('[data-copy-entry]')) { copy(entryAsText(), t('entry_copied')); return; }
 
+        if (target.closest('[data-hide-like]')) { hideLike(); return; }
+
+        var part = target.closest('[data-copy-part]');
+        if (part) { copy($('[data-field="' + part.dataset.copyPart + '"]', drawer).textContent, t('copied')); return; }
+
         if (target.closest('[data-copy-link]')) { copy(window.location.href, t('link_copied')); return; }
 
         var confirmBtn = target.closest('[data-confirm]');
@@ -344,7 +364,7 @@
     var liveSize = Number(config.size || 0);
     var pendingHtml = '';
     var pendingCount = 0;
-    var needsReload = false;
+    var needsReload = null; // the message to show when only a reload can bring the list up to date
 
     function tailUrl() {
         var params = new URLSearchParams(config.filters || {});
@@ -357,7 +377,7 @@
         if (!livePill) return;
         var text = $('[data-live-text]', livePill);
         if (needsReload) {
-            text.textContent = t('file_changed');
+            text.textContent = t(needsReload);
         } else {
             text.textContent = t(pendingCount === 1 ? 'new_one' : 'new_many', { n: pendingCount });
         }
@@ -388,8 +408,8 @@
             .then(function (response) { return response.ok ? response.json() : null; })
             .then(function (data) {
                 if (!data) return;
-                if (data.reset) {
-                    needsReload = true;
+                if (data.reset || data.skipped) {
+                    needsReload = data.reset ? 'file_changed' : 'live_skipped';
                     updatePill();
                     return;
                 }

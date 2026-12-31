@@ -200,3 +200,95 @@ it('marks download links so the page loader skips them', function () {
         ->assertSee('data-loading', false)
         ->assertSee('/logs/download/laravel.log" data-no-loader', false);
 });
+
+it('keeps Live inside the open group', function () {
+    $path = storage_path('logs/laravel.log');
+    preg_match('/group=([a-f0-9]{12})/', $this->get('/logs?view=groups&level=critical')->getContent(), $m);
+    $this->get('/logs?group=' . $m[1])->assertSee('"group":"' . $m[1] . '"', false);
+
+    $size = filesize($path);
+    File::append($path, "[2026-02-24 08:00:00] production.CRITICAL: Payment service down\n[2026-02-24 08:00:01] local.ERROR: Something else\n");
+
+    $tail = $this->getJson('/logs/tail?file=laravel.log&after=' . $size . '&group=' . $m[1])->assertJsonPath('count', 1);
+    expect($tail->json('html'))->toContain('Payment service down')->toContain('group=' . $m[1])->not->toContain('Something else');
+});
+
+it('tells the page when Live could not send every new entry', function () {
+    $path = storage_path('logs/laravel.log');
+    $size = filesize($path);
+    $line = "[2026-02-24 08:00:00] local.INFO: Busy\n";
+
+    File::append($path, str_repeat($line, 200));
+    $this->getJson('/logs/tail?file=laravel.log&after=' . $size)->assertJsonPath('skipped', false);
+
+    File::append($path, $line);
+    $this->getJson('/logs/tail?file=laravel.log&after=' . $size)->assertJsonPath('skipped', true)->assertJsonPath('count', 201);
+});
+
+it('has a copy button for each part of an entry that is there', function () {
+    $offsetOf = fn (string $word) => strrpos(substr($this->sampleLog(), 0, strpos($this->sampleLog(), $word)), '[');
+
+    $plain = $this->getJson('/logs/entry?file=laravel.log&offset=0')->json('html');
+    expect($plain)->toContain('data-copy-part="text"')->not->toContain('data-copy-part="extra"')->not->toContain('data-copy-part="trace"');
+
+    $details = $this->getJson('/logs/entry?file=laravel.log&offset=' . $offsetOf('local.WARNING'))->json('html');
+    expect($details)->toContain('data-copy-part="extra"');
+
+    $trace = $this->getJson('/logs/entry?file=laravel.log&offset=' . $offsetOf('local.ERROR'))->json('html');
+    expect($trace)->toContain('data-copy-part="trace"');
+});
+
+it('links to the last hour, today and the last 7 days', function () {
+    $this->travelTo('2026-02-23 14:00:30');
+
+    $this->get('/logs?level=critical')
+        ->assertSee('level=critical&amp;from=2026-02-23T13%3A00', false)
+        ->assertSee('level=critical&amp;from=2026-02-23T00%3A00', false)
+        ->assertSee('level=critical&amp;from=2026-02-16T14%3A00', false);
+
+    $this->get('/logs?from=2026-02-23T13:00')
+        ->assertSee('Payment service down')
+        ->assertDontSee('Query ran');
+});
+
+it('shows several levels at once, and turns each one on and off', function () {
+    $this->get('/logs?level=critical,error')
+        ->assertOk()
+        ->assertSee('Payment service down')
+        ->assertSee('Cannot redeclare')
+        ->assertDontSee('App started')
+        ->assertSee('Critical, Error')
+        // Clicking Error takes it out, clicking Info adds it.
+        ->assertSee('/logs?file=laravel.log&amp;level=critical"', false)
+        ->assertSee('level=critical%2Cerror%2Cinfo"', false)
+        ->assertSee('"level":"critical,error"', false);
+
+    // Taking out the last one shows everything again.
+    $this->get('/logs?level=error')->assertSee('class="ll-chip ll-chip-error" href="' . route('loglens.index', ['file' => 'laravel.log']) . '"', false);
+    $this->get('/logs?level=error,all')->assertSee('App started');
+    $this->get('/logs?level=nonsense')->assertOk()->assertSee('Nothing matches these filters');
+    $this->get('/logs?level[]=error')->assertOk();
+});
+
+it('hides entries like one you pick, everywhere the filters work', function () {
+    $path = storage_path('logs/laravel.log');
+    $html = $this->getJson('/logs/entry?file=laravel.log&offset=0')->json('html');
+    preg_match('/data-field="group">([a-f0-9]{12})</', $html, $m);
+
+    $this->get('/logs?hide=' . $m[1])
+        ->assertDontSee('App started')
+        ->assertSee('Payment service down')
+        ->assertSee('1 message hidden')
+        ->assertDontSee('Showing only')
+        ->assertSee('Download these results')
+        ->assertSee('name="hide" value="' . $m[1] . '"', false);
+    $this->get('/logs?view=groups&hide=' . $m[1])->assertDontSee('App started');
+    $this->get('/logs?hide=nonsense')->assertSee('App started')->assertDontSee('message hidden');
+
+    expect($this->get('/logs/download/laravel.log?hide=' . $m[1])->streamedContent())->not->toContain('App started');
+    $this->getJson('/logs/api/entries?hide=' . $m[1])->assertJsonPath('meta.total', 4);
+
+    $size = filesize($path);
+    File::append($path, "[2026-02-24 08:00:00] local.INFO: App started\n[2026-02-24 08:00:01] local.INFO: Something new\n");
+    $this->getJson('/logs/tail?file=laravel.log&hide=' . $m[1] . '&after=' . $size)->assertJsonPath('count', 1);
+});

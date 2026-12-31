@@ -5,6 +5,8 @@ namespace Laxmidhar\LogLens;
 use Illuminate\Support\ServiceProvider;
 use Laxmidhar\LogLens\Console\ClearCommand;
 use Laxmidhar\LogLens\Console\InstallCommand;
+use Laxmidhar\LogLens\Console\PruneCommand;
+use Laxmidhar\LogLens\Console\StatsCommand;
 use Laxmidhar\LogLens\Services\LogParser;
 
 class LogLensServiceProvider extends ServiceProvider
@@ -36,6 +38,8 @@ class LogLensServiceProvider extends ServiceProvider
             $this->commands([
                 InstallCommand::class,
                 ClearCommand::class,
+                PruneCommand::class,
+                StatsCommand::class,
             ]);
 
             // Since 1.3 assets are served by the package itself. Publishing them is optional.

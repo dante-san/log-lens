@@ -37,7 +37,8 @@
 **Read and find**
 - Newest entries first, with level, time, message, and the exception class and line
 - Search messages, extra details and stack traces: leave words out, match exact words, or use a pattern
-- Filter by any of the 8 log levels, with a count for each, and by a from / to time
+- Filter by one or more of the 8 log levels, with a count for each, and by a from / to time or a quick time like "Last hour"
+- **Hide entries like this**: take a noisy message out of the list with one click
 - Pick how many entries each page shows: 25, 50, 100, 250 or 500
 - **Compact / Full** rows: Full shows the details and the first steps of your own code under every entry, so you can scan without clicking
 - Works with the keyboard, see [Keyboard](#keyboard)
@@ -59,7 +60,7 @@
 
 **For developers**
 - **JSON API** for files, entries, groups and counts
-- `php artisan loglens:install` and `php artisan loglens:clear`
+- Commands to set up, empty, clean up and count log files, see [Command line](#command-line)
 - Add your own log formats
 - Every word on the page can be translated
 
@@ -166,7 +167,11 @@ php artisan vendor:publish --tag=loglens-config
 | `"payment failed"` | The exact words, in that order |
 | `timeout\|refused` with **Pattern** ticked | A regular expression |
 
-Search looks at the message, the extra details and the stack trace. Use From and To for a time range, or click a bar in the timeline.
+Search looks at the message, the extra details and the stack trace. Use From and To for a time range, pick Last hour, Today or Last 7 days, or click a bar in the timeline.
+
+Level chips turn on and off, so you can see errors and warnings together. **All** clears them.
+
+To get a noisy message out of the way, open one of its entries and click **Hide entries like this**. The line above the list shows how many messages are hidden and brings them back. You can hide up to 20, and they are part of the link, so a shared link hides them too.
 
 ### Keyboard
 
@@ -269,7 +274,7 @@ The API uses the same middleware and login check as the page. Set `api_middlewar
 | Address | What you get |
 |---|---|
 | `GET /logs/api/files` | Every log file with its id, folder, size, last change and format |
-| `GET /logs/api/entries?file=laravel.log` | Entries, newest first. Takes `page`, `per_page` (up to 1000) and the same filters as the page: `level`, `search`, `regex`, `from`, `to`, `group` |
+| `GET /logs/api/entries?file=laravel.log` | Entries, newest first. Takes `page`, `per_page` (up to 1000) and the same filters as the page: `level`, `search`, `regex`, `from`, `to`, `group`, `hide`. `level` and `hide` take several values with commas: `level=error,critical` |
 | `GET /logs/api/entries/{offset}?file=laravel.log` | One entry |
 | `GET /logs/api/groups?file=laravel.log` | Grouped messages with counts and first and last time seen |
 | `GET /logs/api/stats?file=laravel.log` | Counts per level and the timeline |
@@ -283,9 +288,20 @@ php artisan loglens:install            # copy the settings file and show how to 
 php artisan loglens:clear              # empty laravel.log (asks first)
 php artisan loglens:clear worker.log   # empty another file
 php artisan loglens:clear --all        # empty every log file Log Lens shows
+php artisan loglens:prune              # delete log files that have not changed for 30 days (asks first)
+php artisan loglens:prune --days=7     # the same, for 7 days
+php artisan loglens:prune --dry-run    # only list them, delete nothing
+php artisan loglens:stats              # count the entries per level in the newest file
+php artisan loglens:stats worker.log   # the same for another file
 ```
 
-Add `--force` to skip the question, for example in a scheduled task.
+Add `--force` to `clear` or `prune` to skip the question, for example in a scheduled task:
+
+```php
+Schedule::command('loglens:prune --days=14 --force')->daily();
+```
+
+`loglens:prune` only looks in the first folder, which is `storage/logs` unless you changed `paths`. Add `--all-folders` to clean up the other folders too.
 
 ### Translations
 
@@ -309,7 +325,7 @@ Published views don't get new features when you update, so only publish them if 
 
 ## Upgrading
 
-From 1.0 or 1.3, run `composer update laxmidhar/log-lens`. Nothing else is needed:
+From any older version, run `composer update laxmidhar/log-lens`. Nothing else is needed:
 
 - Your published config keeps working. New settings use their defaults.
 - If you published the 1.0 view, it keeps working, but you won't see the new design. Delete `resources/views/vendor/loglens` to get it.

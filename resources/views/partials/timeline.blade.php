@@ -1,23 +1,24 @@
 @php
     $buckets = $timeline['buckets'] ?? [];
     $max = max(1, (int) ($timeline['max'] ?? 0));
-    $unitWord = (string) ($timeline['unit'] ?? 'hour');
+    $unitKey = (string) ($timeline['unit'] ?? 'hour');
+    $unit = __('loglens::ui.units')[$unitKey] ?? $unitKey;
     $rangeFrom = $filters['from'] ?? '';
     $rangeTo = $filters['to'] ?? '';
 @endphp
 @if (count($buckets) > 1)
     <figure class="ll-timeline" aria-labelledby="ll-timeline-title">
         <figcaption class="ll-timeline-head">
-            <span id="ll-timeline-title">Entries per {{ $unitWord }}</span>
+            <span id="ll-timeline-title">{{ __('loglens::ui.per_unit', ['unit' => $unit]) }}</span>
             <span class="ll-timeline-legend" aria-hidden="true">
-                <span><i class="ll-key ll-key-error"></i>Errors</span>
-                <span><i class="ll-key ll-key-warning"></i>Warnings</span>
-                <span><i class="ll-key ll-key-other"></i>Other</span>
+                <span><i class="ll-key ll-key-error"></i>{{ __('loglens::ui.errors') }}</span>
+                <span><i class="ll-key ll-key-warning"></i>{{ __('loglens::ui.warnings') }}</span>
+                <span><i class="ll-key ll-key-other"></i>{{ __('loglens::ui.other') }}</span>
             </span>
             @if ($rangeFrom !== '' || $rangeTo !== '')
-                <a class="ll-link" href="{{ $ui->url(['from' => null, 'to' => null, 'page' => null]) }}">Show all times</a>
+                <a class="ll-link" href="{{ $ui->url(['from' => null, 'to' => null, 'page' => null]) }}">{{ __('loglens::ui.show_all_times') }}</a>
             @else
-                <span class="ll-muted">Click a bar to see only that time</span>
+                <span class="ll-muted">{{ __('loglens::ui.click_bar') }}</span>
             @endif
         </figcaption>
         <ol class="ll-bars">
@@ -26,9 +27,9 @@
                     $other = $bucket['total'] - $bucket['error'] - $bucket['warning'];
                     $selected = $rangeFrom === $bucket['from'] && $rangeTo === $bucket['to'];
                     $dim = ($rangeFrom !== '' || $rangeTo !== '') && !$selected;
-                    $label = $bucket['label'] . ': ' . number_format($bucket['total']) . ' ' . ($bucket['total'] === 1 ? 'entry' : 'entries')
-                        . ($bucket['error'] ? ', ' . number_format($bucket['error']) . ' errors' : '')
-                        . ($bucket['warning'] ? ', ' . number_format($bucket['warning']) . ' warnings' : '');
+                    $label = $bucket['label'] . ': ' . trans_choice('loglens::ui.n_entries', $bucket['total'], ['n' => number_format($bucket['total'])])
+                        . ($bucket['error'] ? ', ' . trans_choice('loglens::ui.n_errors', $bucket['error'], ['n' => number_format($bucket['error'])]) : '')
+                        . ($bucket['warning'] ? ', ' . trans_choice('loglens::ui.n_warnings', $bucket['warning'], ['n' => number_format($bucket['warning'])]) : '');
                 @endphp
                 <li class="ll-bar-slot">
                     <a class="ll-bar {{ $selected ? 'is-selected' : '' }} {{ $dim ? 'is-dim' : '' }}"
