@@ -12,5 +12,6 @@
 /phpunit.xml.dist   export-ignore
 /screenshot.png     export-ignore
 /screenshots        export-ignore
+/docs               export-ignore
 /CHANGELOG.md       export-ignore
 /testbench.yaml     export-ignore

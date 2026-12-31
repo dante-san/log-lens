@@ -8,6 +8,8 @@
 
 **A fast, good-looking log viewer for Laravel.** One page, no database, no build step. Install it and open `/logs`.
 
+**[Try the live demo](https://dante-san.github.io/log-lens/)**
+
 ![Log Lens: the list of entries with the details of one error open beside it](https://raw.githubusercontent.com/dante-san/log-lens/master/screenshots/dark.png)
 
 ## Why Log Lens

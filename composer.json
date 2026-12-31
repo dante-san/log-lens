@@ -4,7 +4,7 @@
     "keywords": ["laravel", "logs", "log viewer", "log-viewer", "monolog", "debugging", "stack trace"],
     "type": "library",
     "license": "MIT",
-    "homepage": "https://github.com/dante-san/log-lens",
+    "homepage": "https://dante-san.github.io/log-lens/",
     "support": {
         "issues": "https://github.com/dante-san/log-lens/issues",
         "source": "https://github.com/dante-san/log-lens"
