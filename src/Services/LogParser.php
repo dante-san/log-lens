@@ -58,6 +58,15 @@ class LogParser
      */
     private array $formatMemo = [];
 
+    /** Bytes read from log files by this parser, see bytesRead(). */
+    private int $bytesRead = 0;
+
+    /** Most new bytes one Live check reads. When more was written since the last check, only the end is read. */
+    private const LIVE_MAX_BYTES = 8388608;
+
+    /** Backtracking limit for search patterns, so one bad pattern can't keep a request busy for long. */
+    private const PATTERN_BACKTRACK_LIMIT = 100000;
+
     /**
      * Parse one page of entries, newest first, reading the file once.
      *
@@ -252,8 +261,12 @@ class LogParser
     /**
      * Entries written after a byte position, newest first, for live updates.
      *
+     * Only full lines are read: a line still being written waits for the next check, and "size" (the
+     * position to ask from next time) stops before it. When more than 8 MB was written since $after,
+     * only the end of it is read and "skipped" is true.
+     *
      * @param array<string, mixed> $filters
-     * @return array{entries: array<int, array<string, mixed>>, count:int, size:int, reset:bool}
+     * @return array{entries: array<int, array<string, mixed>>, count:int, size:int, reset:bool, skipped:bool}
      */
     public function tail(string $filePath, int $after, array $filters, int $limit = 200): array
     {
@@ -262,30 +275,45 @@ class LogParser
 
         if ($after > $size) {
             // The file was emptied or rotated since the page loaded.
-            return ['entries' => [], 'count' => 0, 'size' => $size, 'reset' => true];
+            return ['entries' => [], 'count' => 0, 'size' => $size, 'reset' => true, 'skipped' => false];
+        }
+
+        $end = max($after, $this->lastLineEnd($filePath, $size));
+        $start = $after;
+        $skipped = false;
+        $max = max(1, (int) config('loglens.live_max_bytes', self::LIVE_MAX_BYTES));
+        if ($end - $start > $max) {
+            $start = $end - $max;
+            $skipped = true;
         }
 
         $filters = $this->normaliseFilters($filters);
         $entries = [];
         $count = 0;
 
-        if ($after < $size) {
-            foreach ($this->entries($filePath, $after) as $entry) {
-                if ($this->matchesBase($entry, $filters) && $this->matchesTime($entry, $filters)) {
-                    $count++;
-                    $entries[] = $entry;
-                    if (count($entries) > $limit) {
-                        array_shift($entries);
+        if ($start < $end) {
+            $limits = $this->limitPatterns($filters);
+            try {
+                foreach ($this->entries($filePath, $start, $end) as $entry) {
+                    if ($this->matchesBase($entry, $filters) && $this->matchesTime($entry, $filters)) {
+                        $count++;
+                        $entries[] = $entry;
+                        if (count($entries) > $limit) {
+                            array_shift($entries);
+                        }
                     }
                 }
+            } finally {
+                $this->restorePatternLimit($limits);
             }
         }
 
         return [
             'entries' => array_map(fn ($entry) => $this->enrich($entry), array_reverse($entries)),
             'count' => $count,
-            'size' => $size,
+            'size' => $end,
             'reset' => false,
+            'skipped' => $skipped,
         ];
     }
 
@@ -298,13 +326,18 @@ class LogParser
     public function matching(string $filePath, array $filters): \Generator
     {
         $filters = $this->normaliseFilters($filters);
+        $limits = $this->limitPatterns($filters);
 
-        foreach ($this->entries($filePath) as $entry) {
-            if ($this->matchesBase($entry, $filters)
-                && $this->matchesTime($entry, $filters)
-                && ($filters['group'] === '' || $this->groupHash($entry) === $filters['group'])) {
-                yield $entry;
+        try {
+            foreach ($this->entries($filePath) as $entry) {
+                if ($this->matchesBase($entry, $filters)
+                    && $this->matchesTime($entry, $filters)
+                    && ($filters['group'] === '' || $this->groupHash($entry) === $filters['group'])) {
+                    yield $entry;
+                }
             }
+        } finally {
+            $this->restorePatternLimit($limits);
         }
     }
 
@@ -365,6 +398,7 @@ class LogParser
                     $lines[] = $line;
                 }
             }
+            $this->bytesRead += $read;
             fclose($handle);
         }
 
@@ -401,10 +435,11 @@ class LogParser
 
     /**
      * Stream every entry in file order, starting at a byte offset. Lines before the first entry are skipped.
+     * With $end, lines that start at or after that byte are not read.
      *
      * @return \Generator<int, array{timestamp:string, level:string, message:string, context:string, offset:int, env:string, raw:string, format:string}>
      */
-    public function entries(string $filePath, int $start = 0): \Generator
+    public function entries(string $filePath, int $start = 0, ?int $end = null): \Generator
     {
         $format = $this->formatFor($filePath);
         $name = $format->name();
@@ -415,6 +450,7 @@ class LogParser
             return;
         }
 
+        $begin = max(0, $start);
         try {
             if ($start > 0) {
                 fseek($handle, $start);
@@ -423,6 +459,9 @@ class LogParser
             $current = null;
             while (true) {
                 $offset = ftell($handle);
+                if ($end !== null && $offset >= $end) {
+                    break;
+                }
                 $line = fgets($handle);
                 if ($line === false) {
                     break;
@@ -464,6 +503,7 @@ class LogParser
                 yield $current;
             }
         } finally {
+            $this->bytesRead += max(0, (int) ftell($handle) - $begin);
             fclose($handle);
         }
     }
@@ -494,6 +534,7 @@ class LogParser
                 $read = min(self::CHUNK, $pos - $start);
                 $pos -= $read;
                 fseek($handle, $pos);
+                $this->bytesRead += $read;
                 $lines = explode("\n", fread($handle, $read) . $carry);
 
                 // The first piece may be the end of a line that starts in the part before this one.
@@ -588,6 +629,38 @@ class LogParser
     }
 
     /**
+     * Bytes read from log files so far, for tests and speed checks.
+     */
+    public function bytesRead(): int
+    {
+        return $this->bytesRead;
+    }
+
+    /**
+     * Lower PHP's limit for patterns while a search with one runs. A pattern that goes over it counts as
+     * no match. Returns the old limit for restorePatternLimit(), or null when nothing was changed.
+     *
+     * @param array<string, mixed> $filters from normaliseFilters()
+     */
+    private function limitPatterns(array $filters): ?string
+    {
+        if ($filters['pattern'] === null) {
+            return null;
+        }
+
+        $old = ini_set('pcre.backtrack_limit', (string) self::PATTERN_BACKTRACK_LIMIT);
+
+        return $old === false ? null : $old;
+    }
+
+    private function restorePatternLimit(?string $old): void
+    {
+        if ($old !== null) {
+            ini_set('pcre.backtrack_limit', $old);
+        }
+    }
+
+    /**
      * @param array<string, mixed> $filters
      * @return array{entries: array<int, array<string, mixed>>, total:int, total_pages:int, current_page:int, stats: array<string, int>, groups: array<int, array<string, mixed>>, timeline: array<string, mixed>, error: ?string}
      */
@@ -605,69 +678,74 @@ class LogParser
         $hours = [];
         $groups = [];
         $otherGroups = 0;
+        $limits = $this->limitPatterns($filters);
 
-        foreach ($this->entries($filePath, $start) as $entry) {
-            if ($end !== null && $entry['offset'] >= $end) {
-                break;
-            }
+        try {
+            foreach ($this->entries($filePath, $start) as $entry) {
+                if ($end !== null && $entry['offset'] >= $end) {
+                    break;
+                }
 
-            $level = strtolower($entry['level']);
-            if (isset($stats[$level])) {
-                $stats[$level]++;
-            }
+                $level = strtolower($entry['level']);
+                if (isset($stats[$level])) {
+                    $stats[$level]++;
+                }
 
-            if (!$this->matchesBase($entry, $filters)) {
-                continue;
-            }
+                if (!$this->matchesBase($entry, $filters)) {
+                    continue;
+                }
 
-            // The timeline ignores the time filters, so it can be used to pick a time range.
-            $time = $this->normalTime($entry['timestamp']);
-            $hour = substr($time, 0, 13);
-            if (!isset($hours[$hour])) {
-                $hours[$hour] = ['total' => 0, 'error' => 0, 'warning' => 0];
-            }
-            $hours[$hour]['total']++;
-            if (isset(self::SEVERE[$level])) {
-                $hours[$hour]['error']++;
-            } elseif ($level === 'warning') {
-                $hours[$hour]['warning']++;
-            }
+                // The timeline ignores the time filters, so it can be used to pick a time range.
+                $time = $this->normalTime($entry['timestamp']);
+                $hour = substr($time, 0, 13);
+                if (!isset($hours[$hour])) {
+                    $hours[$hour] = ['total' => 0, 'error' => 0, 'warning' => 0];
+                }
+                $hours[$hour]['total']++;
+                if (isset(self::SEVERE[$level])) {
+                    $hours[$hour]['error']++;
+                } elseif ($level === 'warning') {
+                    $hours[$hour]['warning']++;
+                }
 
-            if (!$this->matchesTime($entry, $filters)) {
-                continue;
-            }
+                if (!$this->matchesTime($entry, $filters)) {
+                    continue;
+                }
 
-            if (!$filters['with_groups']) {
+                if (!$filters['with_groups']) {
+                    $buffer[$total % $window] = $entry['offset'];
+                    $total++;
+                    continue;
+                }
+
+                $hash = $this->groupHash($entry);
+                if (isset($groups[$hash])) {
+                    $groups[$hash]['count']++;
+                    $groups[$hash]['last'] = $entry['timestamp'];
+                    $groups[$hash]['last_offset'] = $entry['offset'];
+                } elseif (count($groups) < self::MAX_GROUPS) {
+                    $groups[$hash] = [
+                        'hash' => $hash,
+                        'level' => $level,
+                        'message' => mb_substr($this->messageOnly($entry['message']), 0, 300),
+                        'count' => 1,
+                        'first' => $entry['timestamp'],
+                        'last' => $entry['timestamp'],
+                        'last_offset' => $entry['offset'],
+                    ];
+                } else {
+                    $otherGroups++;
+                }
+
+                if ($filters['group'] !== '' && $hash !== $filters['group']) {
+                    continue;
+                }
+
                 $buffer[$total % $window] = $entry['offset'];
                 $total++;
-                continue;
             }
-
-            $hash = $this->groupHash($entry);
-            if (isset($groups[$hash])) {
-                $groups[$hash]['count']++;
-                $groups[$hash]['last'] = $entry['timestamp'];
-                $groups[$hash]['last_offset'] = $entry['offset'];
-            } elseif (count($groups) < self::MAX_GROUPS) {
-                $groups[$hash] = [
-                    'hash' => $hash,
-                    'level' => $level,
-                    'message' => mb_substr($this->messageOnly($entry['message']), 0, 300),
-                    'count' => 1,
-                    'first' => $entry['timestamp'],
-                    'last' => $entry['timestamp'],
-                    'last_offset' => $entry['offset'],
-                ];
-            } else {
-                $otherGroups++;
-            }
-
-            if ($filters['group'] !== '' && $hash !== $filters['group']) {
-                continue;
-            }
-
-            $buffer[$total % $window] = $entry['offset'];
-            $total++;
+        } finally {
+            $this->restorePatternLimit($limits);
         }
 
         if ($start === 0 && $end === null) {
@@ -692,8 +770,9 @@ class LogParser
         $totalPages = (int) ceil($total / $perPage);
 
         if ($page > $totalPages) {
-            // Asked for a page past the end: show the last (oldest) page, as 1.0 did.
-            return $this->scan($filePath, $filters['raw'], $totalPages, $perPage, $start, $end);
+            // Asked for a page past the end: show the last (oldest) page, as 1.0 did. The window is then
+            // bigger than the number of matches, so it holds all of them and nothing has to be read again.
+            $page = $totalPages;
         }
 
         // Matches with index (counting from the oldest) in [$from, $to] belong to this page.
@@ -836,6 +915,7 @@ class LogParser
             return '';
         }
         $bytes = $length > 0 ? (string) fread($handle, $length) : '';
+        $this->bytesRead += strlen($bytes);
         fclose($handle);
 
         return md5($bytes);
@@ -857,6 +937,7 @@ class LogParser
                 $read = min(65536, $pos);
                 $pos -= $read;
                 fseek($handle, $pos);
+                $this->bytesRead += $read;
                 $cut = strrpos((string) fread($handle, $read), "\n");
                 if ($cut !== false) {
                     return $pos + $cut + 1;
@@ -948,6 +1029,7 @@ class LogParser
                 }
             }
         } finally {
+            $this->bytesRead += max(0, (int) ftell($handle) - (int) $state['pos']);
             fclose($handle);
         }
 
@@ -1109,25 +1191,30 @@ class LogParser
         $floor = $lows !== [] ? max($lows) : '';
         $entries = [];
         $older = false;
+        $limits = $this->limitPatterns($f);
 
-        foreach ($this->entriesBackward($filePath, $end, $start) as $entry) {
-            // Logs are written in time order: past the start of the range, nothing older can match.
-            if ($floor !== '' && strcmp($this->normalTime($entry['timestamp']), $floor) < 0) {
-                break;
+        try {
+            foreach ($this->entriesBackward($filePath, $end, $start) as $entry) {
+                // Logs are written in time order: past the start of the range, nothing older can match.
+                if ($floor !== '' && strcmp($this->normalTime($entry['timestamp']), $floor) < 0) {
+                    break;
+                }
+                if (!$this->matchesBase($entry, $f) || !$this->matchesTime($entry, $f)
+                    || ($f['group'] !== '' && $this->groupHash($entry) !== $f['group'])) {
+                    continue;
+                }
+                if ($skip > 0) {
+                    $skip--;
+                    continue;
+                }
+                if (count($entries) === $perPage) {
+                    $older = true;
+                    break;
+                }
+                $entries[] = $this->enrich($entry);
             }
-            if (!$this->matchesBase($entry, $f) || !$this->matchesTime($entry, $f)
-                || ($f['group'] !== '' && $this->groupHash($entry) !== $f['group'])) {
-                continue;
-            }
-            if ($skip > 0) {
-                $skip--;
-                continue;
-            }
-            if (count($entries) === $perPage) {
-                $older = true;
-                break;
-            }
-            $entries[] = $this->enrich($entry);
+        } finally {
+            $this->restorePatternLimit($limits);
         }
 
         return ['entries' => $entries, 'has_older' => $older];
