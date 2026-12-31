@@ -28,6 +28,10 @@
         </div>
 
         <div class="ll-drawer-foot">
+            <button type="button" class="ll-btn ll-btn-hide" data-hide-like title="{{ __('loglens::ui.hide_like_title') }}">
+                <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-eye-off"></use></svg>
+                <span>{{ __('loglens::ui.hide_like') }}</span>
+            </button>
             <button type="button" class="ll-btn" data-copy-link>
                 <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-link"></use></svg>
                 <span>{{ __('loglens::ui.copy_link') }}</span>

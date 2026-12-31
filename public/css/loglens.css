@@ -1038,7 +1038,9 @@ a.ll-page:hover { border-color: var(--accent); background: var(--surface-2); }
     padding: var(--space-3) var(--space-4);
 }
 .ll-drawer-head { border-bottom: 1px solid var(--border); }
-.ll-drawer-foot { justify-content: flex-end; border-top: 1px solid var(--border); }
+.ll-drawer-foot { flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); border-top: 1px solid var(--border); }
+.ll-btn-hide { margin-right: auto; border-color: transparent; background: transparent; color: var(--text-muted); padding: 0 var(--space-2); }
+.ll-btn-hide:hover { color: var(--text); }
 .ll-drawer-title { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .ll-drawer-title h2 { font-size: 17px; font-weight: 600; }
 .ll-drawer-tools { display: flex; gap: var(--space-1); }

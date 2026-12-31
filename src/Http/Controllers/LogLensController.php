@@ -83,6 +83,7 @@ class LogLensController extends Controller
             'from' => $filters['from'],
             'to' => $filters['to'],
             'group' => $filters['group'],
+            'hide' => $filters['hide'],
             'page' => $currentPage,
             'per_page' => $perPage === $this->maxEntries ? null : $perPage,
         ]);
@@ -219,6 +220,7 @@ class LogLensController extends Controller
             'from' => $filters['from'],
             'to' => $filters['to'],
             'group' => $filters['group'],
+            'hide' => $filters['hide'],
         ]);
 
         return response()->json([

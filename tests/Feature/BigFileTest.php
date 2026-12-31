@@ -73,6 +73,36 @@ it('gives the same pages with the saved index as with one full read', function (
     'level and time' => [['level' => 'info', 'from' => '2026-03-01T05:00'], 1],
     'grouped view' => [['groups' => true], 1],
     'grouped view for one level' => [['groups' => true, 'level' => 'critical'], 1],
+    'two levels' => [['level' => 'error,critical'], 1],
+    'two levels, a later page' => [['level' => 'critical, warning'], 6],
+    'two levels, past the last page' => [['level' => 'error,critical'], 999],
+    'two levels and time' => [['level' => 'error,info', 'from' => '2026-03-01T05:00'], 2],
+    'grouped view for two levels' => [['groups' => true, 'level' => 'error,critical'], 1],
+]);
+
+it('leaves hidden groups out, with the saved index and with one full read', function (array $filters, int $page) {
+    config(['loglens.index_after_mb' => 1000]);
+    $all = (new LogParser())->page($this->path, ['groups' => true], 1, 25);
+    $hide = $all['groups'][0]['hash'] . ',' . $all['groups'][3]['hash'];
+    $plain = (new LogParser())->page($this->path, $filters + ['hide' => $hide], $page, 25);
+
+    config(['loglens.index_after_mb' => 0]);
+    $indexed = (new LogParser())->page($this->path, $filters + ['hide' => $hide], $page, 25);
+    $quick = (new LogParser())->page($this->path, $filters + ['hide' => $hide], $page, 25, false);
+
+    if ($filters === []) {
+        expect($plain['total'])->toBe($all['total'] - $all['groups'][0]['count'] - $all['groups'][3]['count']);
+    }
+    expect(comparable($indexed))->toBe(comparable($plain))
+        // The level counts are for the whole file, as with a search.
+        ->and($plain['stats'])->toBe($all['stats'])
+        ->and(array_column($quick['entries'], 'offset'))->toBe(array_column($plain['entries'], 'offset'))
+        ->and(array_intersect(array_column($plain['groups'], 'hash'), explode(',', $hide)))->toBe([]);
+})->with([
+    'all entries' => [[], 1],
+    'a later page' => [[], 5],
+    'with two levels' => [['level' => 'info,error'], 2],
+    'grouped view' => [['groups' => true], 1],
 ]);
 
 it('reads one group from the index', function () {

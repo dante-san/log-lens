@@ -70,7 +70,8 @@ class LogParser
     /**
      * Parse one page of entries, newest first, reading the file once.
      *
-     * Filters (all optional): level, search, regex (bool), date (Y-m-d), from / to (Y-m-d H:i), group (hash).
+     * Filters (all optional): level (one, or several with commas: "error,critical"), search, regex (bool),
+     * date (Y-m-d), from / to (Y-m-d H:i), group (hash), hide (hashes of groups to leave out, with commas).
      * Search words must all appear; "-word" leaves entries out; "quoted words" match exactly.
      *
      * Each entry keeps the keys of 1.0 (timestamp, level, message, context) and adds
@@ -134,8 +135,7 @@ class LogParser
         }
 
         $f = $this->normaliseFilters($filters);
-        $levelKey = in_array($f['level'], ['', 'all'], true) ? '*' : $f['level'];
-        $searching = $f['pattern'] !== null || $f['include'] !== [] || $f['exclude'] !== [];
+        $searching = $this->isSearch($f);
         $timed = $f['date'] !== '' || $f['from'] !== '' || $f['to'] !== '';
 
         $index = $this->index($filePath, $complete);
@@ -145,7 +145,7 @@ class LogParser
 
         $known = ['stats' => $this->statsOf($index), 'error' => $f['regex_error']] + $done;
         if (!$searching) {
-            $known['timeline'] = $this->timeline($this->hoursOf($index, $levelKey));
+            $known['timeline'] = $this->timeline($this->hoursOf($index, $f['levels']));
         }
 
         // A search can match anything, so only a full read gives its count.
@@ -178,24 +178,31 @@ class LogParser
                     : $this->quick($filePath, $f, $page, $perPage, $index);
             }
 
-            $total = ($levelKey === '*' || $levelKey === $group['level']) ? (int) $group['count'] : 0;
+            $total = $this->hasLevel($f['levels'], $group['level']) ? (int) $group['count'] : 0;
             $page = min($page, max(1, (int) ceil($total / $perPage)));
             $found = $total === 0 ? ['entries' => []] : $this->fromEnd(
                 $filePath, $f, $page, $perPage, (int) $group['first_offset'], $this->entryEnd($filePath, (int) $group['last_offset'])
             );
 
-            return array_merge($this->emptyResult(), $this->result($found['entries'], $total, $page, $perPage), $known, $this->groupList($index, $levelKey));
+            return array_merge($this->emptyResult(), $this->result($found['entries'], $total, $page, $perPage), $known, $this->groupList($index, $f['levels']));
         }
 
-        $total = $levelKey === '*' ? (int) $index['count'] : (int) ($index['levels'][$levelKey] ?? 0);
+        $total = $f['levels'] === [] ? (int) $index['count'] : (int) array_sum(array_intersect_key($index['levels'], $f['levels']));
         $page = min($page, max(1, (int) ceil($total / $perPage)));
-        $entries = $total > 0 ? $this->readByMarks($filePath, $index, $levelKey, $page, $perPage, $total) : [];
+        if ($total === 0) {
+            $entries = [];
+        } elseif (count($f['levels']) > 1) {
+            // The saved places are kept per level and can't be combined, so count back from the end.
+            $entries = $this->fromEnd($filePath, $f, $page, $perPage, 0, (int) $index['pos'])['entries'];
+        } else {
+            $entries = $this->readByMarks($filePath, $index, (string) (array_key_first($f['levels']) ?? '*'), $page, $perPage, $total);
+        }
 
         return array_merge(
             $this->emptyResult(),
             $this->result($entries, $total, $page, $perPage),
             $known,
-            $f['with_groups'] ? $this->groupList($index, $levelKey) : []
+            $f['with_groups'] ? $this->groupList($index, $f['levels']) : []
         );
     }
 
@@ -1054,18 +1061,19 @@ class LogParser
     }
 
     /**
-     * Hourly counts for the timeline, for all levels ("*") or one.
+     * Hourly counts for the timeline, for the picked levels (none picked means all).
      *
      * @param array<string, mixed> $index
+     * @param array<string, bool> $levels
      * @return array<string, array{total:int, error:int, warning:int}>
      */
-    private function hoursOf(array $index, string $levelKey): array
+    private function hoursOf(array $index, array $levels): array
     {
         $hours = [];
         foreach ($index['hours'] as $hour => $data) {
             $counts = ['total' => 0, 'error' => 0, 'warning' => 0];
             foreach ($data['n'] as $level => $n) {
-                if ($levelKey !== '*' && $level !== $levelKey) {
+                if (!$this->hasLevel($levels, $level)) {
                     continue;
                 }
                 $counts['total'] += $n;
@@ -1122,16 +1130,17 @@ class LogParser
     }
 
     /**
-     * The groups for the grouped view, for all levels ("*") or one, most common first.
+     * The groups for the grouped view, for the picked levels (none picked means all), most common first.
      *
      * @param array<string, mixed> $index
+     * @param array<string, bool> $levels
      * @return array{groups: array<int, array<string, mixed>>, group_count: int, other_groups: int}
      */
-    private function groupList(array $index, string $levelKey): array
+    private function groupList(array $index, array $levels): array
     {
         $groups = [];
         foreach ($index['groups'] as $group) {
-            if ($levelKey === '*' || $group['level'] === $levelKey) {
+            if ($this->hasLevel($levels, $group['level'])) {
                 $groups[] = $group;
             }
         }
@@ -1140,7 +1149,7 @@ class LogParser
         return [
             'groups' => array_slice($groups, 0, 100),
             'group_count' => count($groups),
-            'other_groups' => $levelKey === '*' ? (int) $index['other_groups'] : 0,
+            'other_groups' => $levels === [] ? (int) $index['other_groups'] : 0,
         ];
     }
 
@@ -1231,8 +1240,7 @@ class LogParser
     private function quick(string $filePath, array $f, int $page, int $perPage, ?array $index, int $start = 0, ?int $end = null): array
     {
         $found = $this->fromEnd($filePath, $f, $page, $perPage, $start, $end);
-        $searching = $f['pattern'] !== null || $f['include'] !== [] || $f['exclude'] !== [];
-        $levelKey = in_array($f['level'], ['', 'all'], true) ? '*' : $f['level'];
+        $searching = $this->isSearch($f);
 
         return array_merge($this->emptyResult(), [
             'entries' => $found['entries'],
@@ -1240,7 +1248,7 @@ class LogParser
             'total_pages' => null,
             'current_page' => $page,
             'stats' => $index !== null ? $this->statsOf($index) : null,
-            'timeline' => ($index !== null && !$searching) ? $this->timeline($this->hoursOf($index, $levelKey)) : null,
+            'timeline' => ($index !== null && !$searching) ? $this->timeline($this->hoursOf($index, $f['levels'])) : null,
             'error' => $f['regex_error'],
             'ready' => false,
             'has_older' => $found['has_older'],
@@ -1481,7 +1489,25 @@ class LogParser
     }
 
     /**
-     * Everything the search and level filters look at. The time and group filters are separate so the
+     * True when only reading every entry can tell how many match, because the index has no count for it.
+     *
+     * @param array<string, mixed> $f
+     */
+    private function isSearch(array $f): bool
+    {
+        return $f['pattern'] !== null || $f['include'] !== [] || $f['exclude'] !== [] || $f['hide'] !== [];
+    }
+
+    /**
+     * @param array<string, bool> $levels the picked levels; none picked means all
+     */
+    private function hasLevel(array $levels, string $level): bool
+    {
+        return $levels === [] || isset($levels[$level]);
+    }
+
+    /**
+     * Everything the search, level and hide filters look at. The time and group filters are separate so the
      * timeline and grouped view can show what the other filters let through.
      *
      * @param array<string, mixed> $entry
@@ -1489,7 +1515,11 @@ class LogParser
      */
     private function matchesBase(array $entry, array $filters): bool
     {
-        if ($filters['level'] !== '' && $filters['level'] !== 'all' && strtolower($entry['level']) !== $filters['level']) {
+        if (!$this->hasLevel($filters['levels'], strtolower($entry['level']))) {
+            return false;
+        }
+
+        if ($filters['hide'] !== [] && isset($filters['hide'][$this->groupHash($entry)])) {
             return false;
         }
 
@@ -1603,9 +1633,11 @@ class LogParser
             [$include, $exclude] = self::searchTerms($search);
         }
 
+        $levels = self::listOf(strtolower((string) ($filters['level'] ?? '')));
+
         return [
-            'raw' => $filters,
-            'level' => strtolower(trim((string) ($filters['level'] ?? 'all'))),
+            'levels' => isset($levels['all']) ? [] : $levels,
+            'hide' => self::listOf((string) ($filters['hide'] ?? '')),
             'include' => $include,
             'exclude' => $exclude,
             'pattern' => $pattern,
@@ -1618,6 +1650,16 @@ class LogParser
             'with_groups' => filter_var($filters['groups'] ?? false, FILTER_VALIDATE_BOOLEAN)
                 || trim((string) ($filters['group'] ?? '')) !== '',
         ];
+    }
+
+    /**
+     * "error, critical" -> ['error' => true, 'critical' => true]
+     *
+     * @return array<string, bool>
+     */
+    private static function listOf(string $value): array
+    {
+        return array_fill_keys(array_filter(array_map('trim', explode(',', $value)), fn ($part) => $part !== ''), true);
     }
 
     /**

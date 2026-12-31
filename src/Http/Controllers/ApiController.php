@@ -13,7 +13,7 @@ use Laxmidhar\LogLens\Support\Filters;
  * Read-only JSON API. Same access checks as the page.
  *
  *   GET {prefix}/api/files
- *   GET {prefix}/api/entries?file=&page=&per_page=&level=&search=&regex=&from=&to=&group=
+ *   GET {prefix}/api/entries?file=&page=&per_page=&level=&search=&regex=&from=&to=&group=&hide=
  *   GET {prefix}/api/entries/{offset}?file=
  *   GET {prefix}/api/groups?file=&level=&search=...
  *   GET {prefix}/api/stats?file=&level=&search=...

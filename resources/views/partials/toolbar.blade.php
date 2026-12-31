@@ -50,7 +50,7 @@
             <input type="datetime-local" id="ll-to" name="to" value="{{ $filters['to'] ?? '' }}" data-autosubmit>
         </div>
 
-        @foreach (['level' => $filters['level'] ?? 'all', 'view' => $view, 'group' => $filters['group'] ?? ''] as $name => $value)
+        @foreach (['level' => $filters['level'] ?? 'all', 'view' => $view, 'group' => $filters['group'] ?? '', 'hide' => $filters['hide'] ?? ''] as $name => $value)
             @if ($value !== '' && $value !== 'all' && $value !== 'entries')
                 <input type="hidden" name="{{ $name }}" value="{{ $value }}">
             @endif
@@ -75,14 +75,17 @@
     <div class="ll-filter-row">
     <nav class="ll-levels" aria-label="{{ __('loglens::ui.levels_label') }}" data-fill="levels">
         <a class="ll-chip" href="{{ $ui->url(['level' => 'all', 'page' => null]) }}"
-            @if ($activeLevel === 'all') aria-current="true" @endif>
+            @if ($ui->levels() === []) aria-current="true" @endif>
             {{ __('loglens::ui.all') }} <span class="ll-chip-count">{{ $counted ? number_format($fileTotal) : '…' }}</span>
         </a>
         @foreach ($levels as $level)
-            @php $count = $stats[$level] ?? 0; @endphp
-            @if ($count > 0 || in_array($level, ['error', 'warning', 'info', 'debug'], true) || $activeLevel === $level)
-                <a class="ll-chip ll-chip-{{ $level }}" href="{{ $ui->url(['level' => $level, 'page' => null]) }}"
-                    @if ($activeLevel === $level) aria-current="true" @endif>
+            @php
+                $count = $stats[$level] ?? 0;
+                $picked = in_array($level, $ui->levels(), true);
+            @endphp
+            @if ($count > 0 || in_array($level, ['error', 'warning', 'info', 'debug'], true) || $picked)
+                <a class="ll-chip ll-chip-{{ $level }}" href="{{ $ui->url(['level' => $ui->toggleLevel($level), 'page' => null]) }}"
+                    @if ($picked) aria-current="true" @endif>
                     <span class="ll-dot" aria-hidden="true"></span>
                     {{ __('loglens::ui.levels.' . $level) }}
                     <span class="ll-chip-count">{{ $counted ? number_format($count) : '…' }}</span>

@@ -10,7 +10,7 @@ use Laxmidhar\LogLens\Services\LogParser;
  */
 class ViewState
 {
-    public const KEYS = ['file', 'view', 'level', 'search', 'regex', 'from', 'to', 'group', 'page', 'per_page'];
+    public const KEYS = ['file', 'view', 'level', 'search', 'regex', 'from', 'to', 'group', 'hide', 'page', 'per_page'];
 
     private ?string $pattern;
 
@@ -53,6 +53,27 @@ class ViewState
                 || ($key === 'view' && $value === 'entries')
                 || ($key === 'regex' && $value !== '1'));
         }, ARRAY_FILTER_USE_BOTH);
+    }
+
+    /**
+     * The level filter with one level added, or taken out when it was already picked.
+     */
+    public function toggleLevel(string $level): string
+    {
+        $picked = $this->levels();
+        $picked = in_array($level, $picked, true) ? array_diff($picked, [$level]) : [...$picked, $level];
+
+        return implode(',', array_intersect(LogParser::LEVELS, $picked)) ?: 'all';
+    }
+
+    /**
+     * @return array<int, string> the picked levels; empty means all
+     */
+    public function levels(): array
+    {
+        $level = $this->get('level', 'all');
+
+        return $level === 'all' || $level === '' ? [] : explode(',', $level);
     }
 
     public function get(string $key, string $default = ''): string

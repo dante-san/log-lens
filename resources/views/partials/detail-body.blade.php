@@ -25,6 +25,7 @@
     <span data-field="timestamp">{{ $entry['timestamp'] }}</span>
     <span data-field="env">{{ $entry['env'] ?? '' }}</span>
     <span data-field="level">{{ $entry['level'] }}</span>
+    <span data-field="group">{{ app(\Laxmidhar\LogLens\Services\LogParser::class)->groupHash($entry) }}</span>
 </div>
 
 <dl class="ll-meta">
