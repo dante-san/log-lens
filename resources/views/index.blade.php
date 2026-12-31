@@ -251,7 +251,7 @@
         'tailUrl' => route('loglens.tail'),
         'size' => $fileSize,
         'liveInterval' => $liveInterval,
-        'filters' => array_intersect_key($ui->query(), array_flip(['level', 'search', 'regex', 'from', 'to'])),
+        'filters' => array_intersect_key($ui->query(), array_flip(['level', 'search', 'regex', 'from', 'to', 'group'])),
         'text' => __('loglens::ui.js'),
     ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
 </body>

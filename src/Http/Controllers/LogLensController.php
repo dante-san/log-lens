@@ -218,12 +218,14 @@ class LogLensController extends Controller
             'regex' => $filters['regex'],
             'from' => $filters['from'],
             'to' => $filters['to'],
+            'group' => $filters['group'],
         ]);
 
         return response()->json([
             'count' => $result['count'],
             'size' => $result['size'],
             'reset' => $result['reset'],
+            'skipped' => $result['skipped'],
             'html' => $result['entries'] === [] ? '' : view('loglens::partials.rows', [
                 'logEntries' => $result['entries'],
                 'ui' => $ui,

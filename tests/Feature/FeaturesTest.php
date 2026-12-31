@@ -200,3 +200,27 @@ it('marks download links so the page loader skips them', function () {
         ->assertSee('data-loading', false)
         ->assertSee('/logs/download/laravel.log" data-no-loader', false);
 });
+
+it('keeps Live inside the open group', function () {
+    $path = storage_path('logs/laravel.log');
+    preg_match('/group=([a-f0-9]{12})/', $this->get('/logs?view=groups&level=critical')->getContent(), $m);
+    $this->get('/logs?group=' . $m[1])->assertSee('"group":"' . $m[1] . '"', false);
+
+    $size = filesize($path);
+    File::append($path, "[2026-02-24 08:00:00] production.CRITICAL: Payment service down\n[2026-02-24 08:00:01] local.ERROR: Something else\n");
+
+    $tail = $this->getJson('/logs/tail?file=laravel.log&after=' . $size . '&group=' . $m[1])->assertJsonPath('count', 1);
+    expect($tail->json('html'))->toContain('Payment service down')->toContain('group=' . $m[1])->not->toContain('Something else');
+});
+
+it('tells the page when Live could not send every new entry', function () {
+    $path = storage_path('logs/laravel.log');
+    $size = filesize($path);
+    $line = "[2026-02-24 08:00:00] local.INFO: Busy\n";
+
+    File::append($path, str_repeat($line, 200));
+    $this->getJson('/logs/tail?file=laravel.log&after=' . $size)->assertJsonPath('skipped', false);
+
+    File::append($path, $line);
+    $this->getJson('/logs/tail?file=laravel.log&after=' . $size)->assertJsonPath('skipped', true)->assertJsonPath('count', 201);
+});

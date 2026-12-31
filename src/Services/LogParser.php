@@ -263,7 +263,7 @@ class LogParser
      *
      * Only full lines are read: a line still being written waits for the next check, and "size" (the
      * position to ask from next time) stops before it. When more than 8 MB was written since $after,
-     * only the end of it is read and "skipped" is true.
+     * only the end of it is read. "skipped" is true then, and when more than $limit entries matched.
      *
      * @param array<string, mixed> $filters
      * @return array{entries: array<int, array<string, mixed>>, count:int, size:int, reset:bool, skipped:bool}
@@ -295,7 +295,8 @@ class LogParser
             $limits = $this->limitPatterns($filters);
             try {
                 foreach ($this->entries($filePath, $start, $end) as $entry) {
-                    if ($this->matchesBase($entry, $filters) && $this->matchesTime($entry, $filters)) {
+                    if ($this->matchesBase($entry, $filters) && $this->matchesTime($entry, $filters)
+                        && ($filters['group'] === '' || $this->groupHash($entry) === $filters['group'])) {
                         $count++;
                         $entries[] = $entry;
                         if (count($entries) > $limit) {
@@ -313,7 +314,7 @@ class LogParser
             'count' => $count,
             'size' => $end,
             'reset' => false,
-            'skipped' => $skipped,
+            'skipped' => $skipped || $count > $limit,
         ];
     }
 

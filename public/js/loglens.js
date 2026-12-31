@@ -344,7 +344,7 @@
     var liveSize = Number(config.size || 0);
     var pendingHtml = '';
     var pendingCount = 0;
-    var needsReload = false;
+    var needsReload = null; // the message to show when only a reload can bring the list up to date
 
     function tailUrl() {
         var params = new URLSearchParams(config.filters || {});
@@ -357,7 +357,7 @@
         if (!livePill) return;
         var text = $('[data-live-text]', livePill);
         if (needsReload) {
-            text.textContent = t('file_changed');
+            text.textContent = t(needsReload);
         } else {
             text.textContent = t(pendingCount === 1 ? 'new_one' : 'new_many', { n: pendingCount });
         }
@@ -388,8 +388,8 @@
             .then(function (response) { return response.ok ? response.json() : null; })
             .then(function (data) {
                 if (!data) return;
-                if (data.reset) {
-                    needsReload = true;
+                if (data.reset || data.skipped) {
+                    needsReload = data.reset ? 'file_changed' : 'live_skipped';
                     updatePill();
                     return;
                 }

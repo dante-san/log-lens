@@ -168,6 +168,7 @@ return [
         'upload_failed' => 'The file could not be uploaded.',
         'upload_offline' => 'The file could not be uploaded. Check your connection and try again.',
         'file_changed' => 'The file changed · Reload',
+        'live_skipped' => 'Too many new entries to add here · Reload',
         'new_one' => ':n new entry · Show',
         'new_many' => ':n new entries · Show',
         'added_one' => ':n new entry added',
