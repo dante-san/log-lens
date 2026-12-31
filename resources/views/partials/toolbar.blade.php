@@ -64,7 +64,15 @@
         </div>
     </form>
 
-    @php $counted = $statsReady ?? true; @endphp
+    @php
+        $counted = $statsReady ?? true;
+        $quickTimes = [
+            'hour' => now()->subHour()->format('Y-m-d\TH:i'),
+            'today' => now()->startOfDay()->format('Y-m-d\TH:i'),
+            'week' => now()->subDays(7)->format('Y-m-d\TH:i'),
+        ];
+    @endphp
+    <div class="ll-filter-row">
     <nav class="ll-levels" aria-label="{{ __('loglens::ui.levels_label') }}" data-fill="levels">
         <a class="ll-chip" href="{{ $ui->url(['level' => 'all', 'page' => null]) }}"
             @if ($activeLevel === 'all') aria-current="true" @endif>
@@ -82,4 +90,14 @@
             @endif
         @endforeach
     </nav>
+    @if ($hasFiles)
+        <nav class="ll-quick" aria-label="{{ __('loglens::ui.quick_label') }}">
+            @foreach ($quickTimes as $key => $start)
+                @php $picked = ($filters['from'] ?? '') === $start && ($filters['to'] ?? '') === ''; @endphp
+                <a href="{{ $ui->url(['from' => $picked ? null : $start, 'to' => null, 'page' => null]) }}"
+                    @if ($picked) aria-current="true" @endif>{{ __('loglens::ui.quick.' . $key) }}</a>
+            @endforeach
+        </nav>
+    @endif
+    </div>
 </div>

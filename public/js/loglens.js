@@ -302,6 +302,9 @@
 
         if (target.closest('[data-copy-entry]')) { copy(entryAsText(), t('entry_copied')); return; }
 
+        var part = target.closest('[data-copy-part]');
+        if (part) { copy($('[data-field="' + part.dataset.copyPart + '"]', drawer).textContent, t('copied')); return; }
+
         if (target.closest('[data-copy-link]')) { copy(window.location.href, t('link_copied')); return; }
 
         var confirmBtn = target.closest('[data-confirm]');

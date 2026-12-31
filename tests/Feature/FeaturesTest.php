@@ -224,3 +224,29 @@ it('tells the page when Live could not send every new entry', function () {
     File::append($path, $line);
     $this->getJson('/logs/tail?file=laravel.log&after=' . $size)->assertJsonPath('skipped', true)->assertJsonPath('count', 201);
 });
+
+it('has a copy button for each part of an entry that is there', function () {
+    $offsetOf = fn (string $word) => strrpos(substr($this->sampleLog(), 0, strpos($this->sampleLog(), $word)), '[');
+
+    $plain = $this->getJson('/logs/entry?file=laravel.log&offset=0')->json('html');
+    expect($plain)->toContain('data-copy-part="text"')->not->toContain('data-copy-part="extra"')->not->toContain('data-copy-part="trace"');
+
+    $details = $this->getJson('/logs/entry?file=laravel.log&offset=' . $offsetOf('local.WARNING'))->json('html');
+    expect($details)->toContain('data-copy-part="extra"');
+
+    $trace = $this->getJson('/logs/entry?file=laravel.log&offset=' . $offsetOf('local.ERROR'))->json('html');
+    expect($trace)->toContain('data-copy-part="trace"');
+});
+
+it('links to the last hour, today and the last 7 days', function () {
+    $this->travelTo('2026-02-23 14:00:30');
+
+    $this->get('/logs?level=critical')
+        ->assertSee('level=critical&amp;from=2026-02-23T13%3A00', false)
+        ->assertSee('level=critical&amp;from=2026-02-23T00%3A00', false)
+        ->assertSee('level=critical&amp;from=2026-02-16T14%3A00', false);
+
+    $this->get('/logs?from=2026-02-23T13:00')
+        ->assertSee('Payment service down')
+        ->assertDontSee('Query ran');
+});
