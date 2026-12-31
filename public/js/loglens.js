@@ -309,6 +309,9 @@
 
         if (target.closest('[data-open-help]')) { $('#ll-help').showModal(); return; }
 
+        var timeBtn = target.closest('[data-open-calendar]');
+        if (timeBtn) { openCalendar(timeBtn); return; }
+
         if (target.closest('[data-open-search-help]')) { openSearchHelp(); return; }
 
         var dismiss = target.closest('[data-dismiss]');
@@ -576,6 +579,190 @@
                 field.disabled = false;
                 delete field.dataset.llSkipped;
             });
+        });
+    }
+
+    // ---------- From / To calendar ----------
+
+    // Days are kept as "2026-12-31" and counted in UTC, so the visitor's own time zone never shifts them.
+    var cal = document.getElementById('ll-calendar');
+    var calBtn = null;   // the button that opened it
+    var calInput = null; // the field it fills in
+    var calPicked = '';
+    var calFocus = '';   // the day the arrow keys are on, also decides the month shown
+
+    function dayDate(day) { return new Date(day + 'T00:00:00Z'); }
+    function dayKey(date) { return date.toISOString().slice(0, 10); }
+    function dayText(date, options) {
+        options.timeZone = 'UTC';
+        try { return new Intl.DateTimeFormat(document.documentElement.lang || undefined, options).format(date); }
+        catch (e) { return new Intl.DateTimeFormat(undefined, options).format(date); }
+    }
+    function addDays(day, n) {
+        var date = dayDate(day);
+        date.setUTCDate(date.getUTCDate() + n);
+        return dayKey(date);
+    }
+    // 31 January plus one month is the last day of February.
+    function addMonths(day, n) {
+        var date = dayDate(day);
+        var last = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + n + 1, 0));
+        return dayKey(new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), Math.min(date.getUTCDate(), last.getUTCDate()))));
+    }
+
+    // 0 is Sunday. Follows the visitor's country where the browser knows it.
+    var weekStart = (function () {
+        try {
+            var locale = new Intl.Locale(navigator.language);
+            var info = locale.getWeekInfo ? locale.getWeekInfo() : locale.weekInfo;
+            if (info) return info.firstDay % 7;
+        } catch (e) {}
+        return 1;
+    })();
+
+    function calOther() { return document.getElementById(calInput.id === 'll-from' ? 'll-to' : 'll-from'); }
+
+    function drawCalendar(moveKeyboard) {
+        var first = dayDate(calFocus.slice(0, 8) + '01');
+        var day = addDays(dayKey(first), -((first.getUTCDay() - weekStart + 7) % 7));
+        var other = calOther().value.slice(0, 10);
+        var from = calInput.id === 'll-from' ? calPicked : other;
+        var to = calInput.id === 'll-from' ? other : calPicked;
+
+        $('[data-cal-name]', cal).textContent = dayText(first, { month: 'long', year: 'numeric' });
+        $('[data-cal-done]', cal).disabled = calPicked === '';
+
+        var week = $('[data-cal-week]', cal);
+        var body = $('[data-cal-days]', cal);
+        week.textContent = '';
+        body.textContent = '';
+        for (var i = 0; i < 42; i++) {
+            var date = dayDate(day);
+            if (i < 7) {
+                var name = document.createElement('th');
+                name.scope = 'col';
+                name.textContent = dayText(date, { weekday: 'short' });
+                week.appendChild(name);
+            }
+            if (i % 7 === 0) body.appendChild(document.createElement('tr'));
+
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.day = day;
+            button.textContent = date.getUTCDate();
+            button.tabIndex = day === calFocus ? 0 : -1;
+            button.setAttribute('aria-label', dayText(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
+            button.setAttribute('aria-pressed', day === calPicked ? 'true' : 'false');
+            if (day === cal.dataset.today) button.setAttribute('aria-current', 'date');
+            if (date.getUTCMonth() !== first.getUTCMonth()) button.classList.add('is-outside');
+            if (day === other) button.classList.add('is-other');
+
+            var cell = document.createElement('td');
+            if (from && to && day > from && day < to) cell.className = 'is-between';
+            cell.appendChild(button);
+            body.lastChild.appendChild(cell);
+            day = addDays(day, 1);
+        }
+        if (moveKeyboard) $('[data-day="' + calFocus + '"]', cal).focus();
+    }
+
+    // Under the button, or above it when there is no room. Small screens get it in the middle.
+    function placeCalendar() {
+        if (!cal.open) return;
+        var small = window.innerWidth <= 520;
+        cal.style.margin = small ? '' : '0';
+        if (small) { cal.style.left = cal.style.top = ''; return; }
+        var at = calBtn.getBoundingClientRect();
+        var top = at.bottom + 6;
+        if (top + cal.offsetHeight > window.innerHeight - 8 && at.top - cal.offsetHeight - 6 >= 8) top = at.top - cal.offsetHeight - 6;
+        cal.style.top = Math.max(8, Math.min(top, window.innerHeight - cal.offsetHeight - 8)) + 'px';
+        cal.style.left = Math.max(12, Math.min(at.left, document.documentElement.clientWidth - cal.offsetWidth - 12)) + 'px';
+    }
+
+    function openCalendar(button) {
+        calBtn = button;
+        calInput = document.getElementById(button.dataset.openCalendar);
+        calPicked = calInput.value.slice(0, 10);
+        calFocus = calPicked || calOther().value.slice(0, 10) || cal.dataset.today;
+        var time = calInput.value.slice(11, 16) || (calInput.id === 'll-from' ? '00:00' : '23:59');
+        $('[data-cal-title]', cal).textContent = document.getElementById(calInput.id + '-label').textContent;
+        $('[data-cal-hour]', cal).value = time.slice(0, 2);
+        $('[data-cal-minute]', cal).value = time.slice(3, 5);
+        $('[data-cal-clear]', cal).hidden = calPicked === '';
+        cal.returnValue = '';
+        cal.showModal();
+        drawCalendar(true);
+        placeCalendar();
+    }
+
+    // "7" becomes "07", and "99" the highest hour or minute there is.
+    function tidyTime(input, by) {
+        var max = input.hasAttribute('data-cal-hour') ? 23 : 59;
+        var n = parseInt(input.value.replace(/\D/g, ''), 10) || 0;
+        n = by ? (Math.min(n, max) + by + max + 1) % (max + 1) : Math.min(n, max);
+        input.value = (n < 10 ? '0' : '') + n;
+        return input.value;
+    }
+
+    function setTime(value) {
+        calInput.value = value;
+        // A range that ends before it starts finds nothing, so the other end goes back to any time.
+        var from = document.getElementById('ll-from');
+        var to = document.getElementById('ll-to');
+        if (from.value && to.value && from.value > to.value) calOther().value = '';
+        submitFilters();
+    }
+
+    if (cal && filters) {
+        cal.addEventListener('click', function (event) {
+            var day = event.target.closest('[data-day]');
+            var month = event.target.closest('[data-cal-month]');
+            if (day) {
+                calPicked = calFocus = day.dataset.day;
+                drawCalendar(true);
+            } else if (month) {
+                calFocus = addMonths(calFocus, parseInt(month.dataset.calMonth, 10));
+                drawCalendar(false);
+            } else if (event.target.closest('[data-cal-clear]')) {
+                cal.close();
+                setTime('');
+            } else if (event.target === cal || event.target.closest('[data-cal-cancel]')) {
+                cal.close();
+            }
+        });
+        cal.addEventListener('keydown', function (event) {
+            if (event.target.matches('[data-cal-hour], [data-cal-minute]')) {
+                if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    tidyTime(event.target, event.key === 'ArrowUp' ? 1 : -1);
+                }
+                return;
+            }
+            if (!event.target.dataset.day) return;
+            var move = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+            if (move) calFocus = addDays(calFocus, move);
+            else if (event.key === 'PageUp') calFocus = addMonths(calFocus, -1);
+            else if (event.key === 'PageDown') calFocus = addMonths(calFocus, 1);
+            // Enter picks a day; Enter on the picked day is the same as Done.
+            else if (event.key === 'Enter' && event.target.dataset.day === calPicked) { event.preventDefault(); cal.close('set'); return; }
+            else return;
+            event.preventDefault();
+            drawCalendar(true);
+        });
+        $all('.ll-cal-time input', cal).forEach(function (input) {
+            input.addEventListener('focus', function () { input.select(); });
+            input.addEventListener('blur', function () { tidyTime(input); });
+        });
+        cal.addEventListener('close', function () {
+            calBtn.focus();
+            if (cal.returnValue !== 'set' || calPicked === '') return;
+            setTime(calPicked + 'T' + tidyTime($('[data-cal-hour]', cal)) + ':' + tidyTime($('[data-cal-minute]', cal)));
+        });
+        window.addEventListener('resize', placeCalendar);
+        window.addEventListener('scroll', placeCalendar, { passive: true });
+        // The label points at the hidden field; send it to the button people can see.
+        $all('[data-open-calendar]').forEach(function (button) {
+            document.getElementById(button.dataset.openCalendar + '-label').htmlFor = button.id;
         });
     }
 

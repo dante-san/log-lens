@@ -60,6 +60,17 @@ it('explains how to search in a pop-up, and keeps a pattern search on', function
         ->assertSee('Payment');
 });
 
+it('shows the picked times on the buttons that open the calendar', function () {
+    $this->get('/logs?from=2026-02-22&to=' . urlencode('2026-02-23T11:30'))
+        ->assertOk()
+        ->assertSee('id="ll-calendar"', false)
+        ->assertSee('<span>22 Feb 2026, 00:00</span>', false)
+        ->assertSee('<span>23 Feb 2026, 11:30</span>', false)
+        ->assertDontSee('Any time</span>', false);
+
+    $this->get('/logs?from=nonsense')->assertOk()->assertSee('<span>Any time</span>', false);
+});
+
 it('warns about a broken search pattern', function () {
     $this->get('/logs?search=' . urlencode('payment (') . '&regex=1')
         ->assertOk()

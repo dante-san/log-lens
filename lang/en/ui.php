@@ -43,6 +43,18 @@ return [
     'pattern' => 'Pattern',
     'from' => 'From',
     'to' => 'To',
+    'any_time' => 'Any time',
+    'calendar' => [
+        'days' => 'Days',
+        'previous' => 'Month before',
+        'next' => 'Next month',
+        'time' => 'Time',
+        'time_note' => '24-hour clock',
+        'hour' => 'Hour',
+        'minute' => 'Minute',
+        'clear' => 'Any time',
+        'done' => 'Done',
+    ],
     'quick_label' => 'Pick a time',
     'quick' => [
         'hour' => 'Last hour',

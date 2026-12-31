@@ -55,3 +55,4 @@
 </dialog>
 
 @include('loglens::partials.search-help')
+@include('loglens::partials.calendar')

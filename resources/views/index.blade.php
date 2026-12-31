@@ -26,6 +26,7 @@
                 theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
             }
             document.documentElement.setAttribute('data-theme', theme);
+            document.documentElement.classList.add('ll-js');
             var rows = null;
             try { rows = localStorage.getItem('loglens-rows'); } catch (e) {}
             document.documentElement.setAttribute('data-rows', rows === 'full' ? 'full' : 'compact');

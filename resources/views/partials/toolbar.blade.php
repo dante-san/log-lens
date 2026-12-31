@@ -37,15 +37,19 @@
             <input type="hidden" name="regex" value="{{ $byPattern ? '1' : '' }}" data-search-pattern>
         </div>
 
-        <div class="ll-field ll-field-time">
-            <label for="ll-from">{{ __('loglens::ui.from') }}</label>
-            <input type="datetime-local" id="ll-from" name="from" value="{{ $filters['from'] ?? '' }}" data-autosubmit>
-        </div>
-
-        <div class="ll-field ll-field-time">
-            <label for="ll-to">{{ __('loglens::ui.to') }}</label>
-            <input type="datetime-local" id="ll-to" name="to" value="{{ $filters['to'] ?? '' }}" data-autosubmit>
-        </div>
+        @foreach (['from', 'to'] as $end)
+            @php $time = ($filters[$end] ?? '') !== '' ? rescue(fn () => \Illuminate\Support\Carbon::parse($filters[$end]), null, false) : null; @endphp
+            <div class="ll-field ll-field-time">
+                <label for="ll-{{ $end }}" id="ll-{{ $end }}-label">{{ __('loglens::ui.' . $end) }}</label>
+                {{-- With JavaScript the button and our own calendar take the place of the browser's date box. --}}
+                <input type="datetime-local" id="ll-{{ $end }}" name="{{ $end }}" value="{{ $filters[$end] ?? '' }}" data-autosubmit data-time-field>
+                <button type="button" class="ll-time-btn @if (!$time) is-empty @endif" id="ll-{{ $end }}-button" data-open-calendar="ll-{{ $end }}"
+                    aria-haspopup="dialog" aria-labelledby="ll-{{ $end }}-label ll-{{ $end }}-button">
+                    <span>{{ $time ? $time->translatedFormat('j M Y, H:i') : __('loglens::ui.any_time') }}</span>
+                    <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-calendar"></use></svg>
+                </button>
+            </div>
+        @endforeach
 
         @foreach (['level' => $filters['level'] ?? 'all', 'view' => $view, 'group' => $filters['group'] ?? '', 'hide' => $filters['hide'] ?? ''] as $name => $value)
             @if ($value !== '' && $value !== 'all' && $value !== 'entries')

@@ -169,7 +169,7 @@ Type words in the search box, or click **How to search** next to it. The pop-up 
 | `"payment failed"` | The exact words, in that order |
 | `timeout\|refused` in the **Pattern** tab of the pop-up | Entries that match the regular expression |
 
-Search looks at the message, the extra details and the stack trace. Use From and To for a time range, pick Last hour, Today or Last 7 days, or click a bar in the timeline.
+Search looks at the message, the extra details and the stack trace. Click From or To for a calendar with a time, pick Last hour, Today or Last 7 days, or click a bar in the timeline.
 
 Level chips turn on and off, so you can see errors and warnings together. **All** clears them.
 
