@@ -92,13 +92,19 @@
 
     var entries = window.LOG_LENS_DEMO.map(function (entry, i) {
         var at = Date.parse(entry.time.replace(' ', 'T') + 'Z');
-        return Object.assign({ id: i, raw: rawText(entry), key: groupKey(entry), bucket: Math.floor(at / BUCKET) * BUCKET }, entry);
+        return Object.assign({ id: i, at: at, raw: rawText(entry), key: groupKey(entry), bucket: Math.floor(at / BUCKET) * BUCKET }, entry);
     });
     var newestFirst = entries.slice().reverse();
 
+    // The made-up log stops here, so "Last hour" and "Today" count back from this moment.
+    var NOW = Date.parse('2026-12-16T17:00:00Z');
+    var RANGES = { hour: NOW - 3600 * 1000, today: Date.parse('2026-12-16T00:00:00Z') };
+
     // ---------- Demo state ----------
 
-    var state = { search: '', level: 'all', view: 'entries', bucket: null, key: null, open: null };
+    var state = { search: '', levels: [], view: 'entries', bucket: null, range: null, key: null, hidden: [], open: null };
+
+    function levelIsOn(level) { return level === 'all' ? !state.levels.length : state.levels.indexOf(level) !== -1; }
 
     // Words must all match, -word leaves out, "two words" matches exactly.
     function terms(search) {
@@ -141,7 +147,7 @@
         entries.forEach(function (e) { counts[e.level] = (counts[e.level] || 0) + 1; });
         var chip = function (level, label, count) {
             return el('button', {
-                type: 'button', class: 'chip lv-' + level, 'data-level': level, 'aria-pressed': String(state.level === level),
+                type: 'button', class: 'chip lv-' + level, 'data-level': level, 'aria-pressed': String(levelIsOn(level)),
             }, level === 'all' ? null : el('i'), label, el('span', null, String(count)));
         };
         $('[data-chips]', demo).replaceChildren.apply($('[data-chips]', demo), [chip('all', 'All', entries.length)]
@@ -166,7 +172,8 @@
         });
         var max = Math.max.apply(null, bars.map(function (b) { return b.total; }).concat(1));
 
-        var row = el('div', { class: 'bars' + (state.bucket !== null ? ' has-pick' : ''), role: 'group', 'aria-label': 'Entries per 6 hours' });
+        var picked = state.bucket !== null || state.range !== null;
+        var row = el('div', { class: 'bars' + (picked ? ' has-pick' : ''), role: 'group', 'aria-label': 'Entries per 6 hours' });
         bars.forEach(function (bar) {
             var stack = el('span', { class: 'stack' });
             stack.style.height = (bar.total / max * 100) + '%';
@@ -177,15 +184,16 @@
                 stack.append(seg);
             });
             var label = dayLabel(bar.at) + ': ' + plural(bar.total, 'entry', 'entries') + (bar.error ? ', ' + plural(bar.error, 'error', 'errors') : '');
+            var inside = state.bucket === bar.at || (state.range !== null && bar.at + BUCKET > RANGES[state.range]);
             row.append(el('button', {
-                type: 'button', class: 'bar', title: label, 'aria-label': label,
+                type: 'button', class: 'bar' + (inside ? ' is-in' : ''), title: label, 'aria-label': label,
                 'data-bucket': bar.at, 'aria-pressed': String(state.bucket === bar.at),
             }, stack));
         });
 
         $('[data-timeline]', demo).replaceChildren(row, el('div', { class: 'axis' },
             el('span', null, dayLabel(first)),
-            state.bucket === null
+            !picked
                 ? el('span', { class: 'tip' }, 'Click a bar to see only that time')
                 : el('button', { type: 'button', class: 'linkish', 'data-all-times': true }, 'Show all times'),
             el('span', null, dayLabel(last))));
@@ -214,13 +222,14 @@
         var words = terms(state.search);
         // The timeline ignores the picked time, so another bar can be clicked.
         var base = newestFirst.filter(function (e) {
-            return (state.level === 'all' || e.level === state.level) && matchesSearch(e, words);
+            return (!state.levels.length || levelIsOn(e.level)) && state.hidden.indexOf(e.key) === -1 && matchesSearch(e, words);
         });
         var found = base.filter(function (e) {
-            return (state.bucket === null || e.bucket === state.bucket) && (state.key === null || e.key === state.key);
+            return (state.bucket === null || e.bucket === state.bucket) && (state.range === null || e.at >= RANGES[state.range]) && (state.key === null || e.key === state.key);
         });
 
-        $all('[data-level]', demo).forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.level === state.level)); });
+        $all('[data-level]', demo).forEach(function (b) { b.setAttribute('aria-pressed', String(levelIsOn(b.dataset.level))); });
+        $all('[data-range]', demo).forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.range === state.range)); });
         $all('[data-view-set]', demo).forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.viewSet === state.view)); });
         drawTimeline(base);
 
@@ -243,6 +252,11 @@
             } else {
                 count.textContent = plural(found.length, 'entry', 'entries');
             }
+        }
+
+        if (state.hidden.length) {
+            count.append(' · ' + plural(state.hidden.length, 'message', 'messages') + ' hidden ',
+                el('button', { type: 'button', class: 'linkish', 'data-show-hidden': true }, 'Show again'));
         }
 
         if (!rows.length) {
@@ -278,6 +292,16 @@
         return box;
     }
 
+    function part(title, name, content) {
+        return el('section', null, el('div', { class: 'part-head' }, el('h4', null, title),
+            el('button', { type: 'button', 'data-copy-part': name, 'aria-label': 'Copy ' + title.toLowerCase() }, 'Copy')), content);
+    }
+
+    function partText(entry, name) {
+        if (name === 'trace') return traceText(entry);
+        return name === 'details' ? JSON.stringify(entry.details, null, 4) : entry.message;
+    }
+
     function openEntry(id) {
         var entry = entries[id];
         state.open = id;
@@ -287,18 +311,19 @@
         if (entry.exception) {
             body.append(el('div', { class: 'exc' }, el('b', null, entry.exception.type), shortPath(entry.exception.file) + ':' + entry.exception.line));
         }
-        body.append(el('section', null, el('h4', null, 'Message'), el('pre', null, entry.message)));
+        body.append(part('Message', 'message', el('pre', null, entry.message)));
         if (entry.details) {
-            body.append(el('section', null, el('h4', null, 'Details'), el('pre', null, JSON.stringify(entry.details, null, 4))));
+            body.append(part('Details', 'details', el('pre', null, partText(entry, 'details'))));
         }
         if (entry.exception) {
-            body.append(el('section', null, el('h4', null, 'Stack trace'), traceNode(entry.exception.steps)));
+            body.append(part('Stack trace', 'trace', traceNode(entry.exception.steps)));
         }
 
         panel.replaceChildren(el('div', { class: 'panel-head' },
             el('span', { class: 'badge lv-' + entry.level }, entry.level.toUpperCase()), el('time', null, entry.time.slice(5)),
-            el('button', { type: 'button', 'data-copy-entry': true }, 'Copy'),
-            el('button', { type: 'button', 'data-close': true }, 'Close')), body);
+            el('button', { type: 'button', 'data-close': true }, 'Close')), body, el('div', { class: 'panel-foot' },
+            el('button', { type: 'button', class: 'quiet', 'data-hide-like': true }, 'Hide entries like this'),
+            el('button', { type: 'button', 'data-copy-entry': true }, 'Copy entry')));
         panel.hidden = false;
         panel.scrollTop = 0;
         panel.parentNode.classList.add('has-panel');
@@ -317,7 +342,7 @@
         panel.parentNode.classList.remove('has-panel');
         if (row) {
             row.classList.remove('is-open');
-            if (moveFocus) row.focus({ preventScroll: true });
+            if (moveFocus) { row.focus({ preventScroll: true }); keepInView(row); }
         }
     }
 
@@ -362,26 +387,43 @@
 
     // ---------- Events ----------
 
+    // The button that was clicked is gone after a redraw, so the keyboard goes to the list.
+    function focusFirst() {
+        var first = $('.row', list);
+        if (first) first.focus({ preventScroll: true });
+    }
+
     demo.addEventListener('click', function (event) {
         var hit = event.target.closest('button');
         if (!hit) return;
         stopIntro();
         var d = hit.dataset;
         if (d.modeSet) setMode(d.modeSet);
-        else if (d.level) change({ level: d.level });
+        else if (d.level) {
+            change({ levels: d.level === 'all' ? [] : levelIsOn(d.level)
+                ? state.levels.filter(function (l) { return l !== d.level; })
+                : state.levels.concat(d.level) });
+        }
+        else if (d.range) change({ range: state.range === d.range ? null : d.range, bucket: null });
         else if (d.viewSet) change({ view: d.viewSet, key: null });
         else if (d.bucket) {
-            change({ bucket: state.bucket === Number(d.bucket) ? null : Number(d.bucket) });
+            change({ bucket: state.bucket === Number(d.bucket) ? null : Number(d.bucket), range: null });
             var again = $('[data-bucket="' + d.bucket + '"]', demo);
             if (again) again.focus({ preventScroll: true });
         }
-        else if ('allTimes' in d) change({ bucket: null });
+        else if ('allTimes' in d) change({ bucket: null, range: null });
         else if (d.try) { search.value = d.try; change({ search: d.try, view: 'entries', key: null }); }
         else if (d.entry) { if (state.open === Number(d.entry)) closeEntry(true); else openEntry(Number(d.entry)); }
         else if (d.key) change({ view: 'entries', key: d.key });
         else if ('back' in d) change({ view: 'groups', key: null });
-        else if ('clear' in d) { search.value = ''; change({ search: '', level: 'all', bucket: null, key: null }); }
+        else if ('clear' in d) { search.value = ''; change({ search: '', levels: [], bucket: null, range: null, key: null, hidden: [] }); }
         else if ('close' in d) closeEntry(true);
+        else if ('hideLike' in d) {
+            change({ hidden: state.hidden.concat(entries[state.open].key), key: null });
+            focusFirst();
+        }
+        else if ('showHidden' in d) { change({ hidden: [] }); focusFirst(); }
+        else if (d.copyPart) copy(partText(entries[state.open], d.copyPart));
         else if ('copyEntry' in d) copy(entries[state.open].raw);
     });
 
@@ -392,7 +434,7 @@
         stopIntro();
         if (event.ctrlKey || event.metaKey || event.altKey || demo.dataset.mode !== 'lens') return;
         if (event.target === search) {
-            if (event.key === 'Escape') { var first = $('.row', list); if (first) first.focus({ preventScroll: true }); }
+            if (event.key === 'Escape') focusFirst();
             return;
         }
         if (event.key === '/') { event.preventDefault(); closeEntry(false); search.focus(); search.select(); }
@@ -400,8 +442,7 @@
         else if (event.key === 'k') step(-1);
         else if (event.key === 'g') {
             change({ view: state.view === 'groups' ? 'entries' : 'groups', key: null });
-            var top = $('.row', list);
-            if (top) top.focus({ preventScroll: true });
+            focusFirst();
         }
         else if (event.key === 'Escape') closeEntry(true);
     });

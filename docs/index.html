@@ -88,7 +88,13 @@
                             <kbd aria-hidden="true">/</kbd>
                         </div>
                         <p class="hint" id="demo-hint">Try <button type="button" data-try="card declined">card declined</button> <button type="button" data-try="payment -retry">payment -retry</button> <button type="button" data-try='"timed out"'>"timed out"</button></p>
-                        <div class="chips" data-chips role="group" aria-label="Show entries by level"></div>
+                        <div class="filter-row">
+                            <div class="chips" data-chips role="group" aria-label="Show entries by level. You can pick more than one."></div>
+                            <div class="quick" role="group" aria-label="Show entries by time">
+                                <button type="button" data-range="hour" aria-pressed="false">Last hour</button>
+                                <button type="button" data-range="today" aria-pressed="false">Today</button>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="demo-sub">
@@ -108,7 +114,7 @@
                 </div>
             </div>
 
-            <p class="demo-note js-only">This is a small copy with made-up entries, running in your browser. <span class="keys">Click inside it, then use <kbd>/</kbd> to search, <kbd>j</kbd> <kbd>k</kbd> to move and <kbd>g</kbd> to group.</span></p>
+            <p class="demo-note js-only">This is a small copy with made-up entries, running in your browser. Pick a few levels at once, or open an entry to copy parts of it or hide others like it. <span class="keys">Click inside it, then use <kbd>/</kbd> to search, <kbd>j</kbd> <kbd>k</kbd> to move and <kbd>g</kbd> to group.</span></p>
             <noscript>
                 <img class="fallback" src="assets/viewer.png" width="1440" height="1000" alt="Log Lens showing a list of log entries, with the details of one error open beside it">
             </noscript>

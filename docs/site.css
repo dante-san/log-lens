@@ -220,7 +220,12 @@ h1 { max-width: 11ch; font-size: clamp(2.6rem, 6.6vw, 5.1rem); line-height: .98;
 .hint button { min-height: 30px; padding: 0 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); font: 12.5px var(--mono); }
 .hint button:hover { border-color: var(--accent); }
 
-.chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.filter-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.quick { display: flex; gap: 4px; }
+.quick button { min-height: 34px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.quick button:hover { color: var(--text); }
+.quick button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
 .chip { --c: var(--accent); display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); font-weight: 600; white-space: nowrap; }
 .chip:hover { border-color: var(--c); }
 .chip[aria-pressed="true"] { border-color: var(--c); background: color-mix(in srgb, var(--c) 16%, var(--surface)); box-shadow: inset 0 0 0 1px var(--c); }
@@ -242,7 +247,7 @@ h1 { max-width: 11ch; font-size: clamp(2.6rem, 6.6vw, 5.1rem); line-height: .98;
 .bar { flex: 1; display: flex; align-items: flex-end; min-width: 0; padding: 0; border: 0; border-radius: 3px; background: transparent; }
 .bar:hover { background: var(--surface-3); }
 .bar[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
-.bars.has-pick .bar[aria-pressed="false"] { opacity: .4; }
+.bars.has-pick .bar:not(.is-in) { opacity: .4; }
 .stack { display: flex; flex-direction: column; width: 100%; border-radius: 2px 2px 0 0; overflow: hidden; }
 .stack i { flex-basis: 0; min-height: 1px; }
 .s-other { background: color-mix(in srgb, var(--accent) 55%, var(--surface-3)); }
@@ -292,15 +297,21 @@ mark { padding: 0 2px; border-radius: 3px; background: var(--mark-bg); color: va
 .nothing { display: grid; justify-items: center; gap: 10px; padding: 56px 24px; color: var(--muted); text-align: center; }
 .nothing strong { color: var(--text); font-size: 17px; }
 
-.demo-panel { flex: 0 0 46%; min-width: 0; overflow: auto; border-left: 1px solid var(--border); background: var(--surface); }
+.demo-panel { flex: 0 0 46%; display: flex; flex-direction: column; min-width: 0; overflow: auto; border-left: 1px solid var(--border); background: var(--surface); }
 .demo-panel:focus { outline: none; }
 .panel-head { position: sticky; top: 0; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .panel-head time { font: 13px var(--mono); white-space: nowrap; }
 .panel-head button { margin-left: auto; min-height: 34px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-2); font-weight: 600; }
-.panel-head button + button { margin-left: -4px; }
-.panel-head button:hover { border-color: var(--accent); }
+.panel-head button:hover, .panel-foot button:hover { border-color: var(--accent); }
+.panel-foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: auto; padding: 10px 10px 10px 6px; border-top: 1px solid var(--border); background: var(--surface); }
+.panel-foot button { min-height: 34px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface-2); font-weight: 600; }
+.panel-foot .quiet { padding: 0 10px; border-color: transparent; background: transparent; color: var(--muted); }
+.panel-foot .quiet:hover { color: var(--text); }
+.part-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.part-head button { min-height: 28px; padding: 0 8px; margin-right: -8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 600; }
+.part-head button:hover { background: var(--surface-3); color: var(--text); }
 .panel-body { display: grid; gap: 16px; padding: 16px; }
-.panel-body h4 { margin: 0 0 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.panel-body h4 { margin: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
 .panel-body pre { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--code-bg); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .exc { padding: 12px; border: 1px solid color-mix(in srgb, var(--error) 45%, transparent); border-radius: var(--r-sm); background: var(--error-bg); font: 13px var(--mono); overflow-wrap: anywhere; }
 .exc b { display: block; color: var(--error); font-weight: 400; }
@@ -387,11 +398,15 @@ mark { padding: 0 2px; border-radius: 3px; background: var(--mark-bg); color: va
 
 @media (max-width: 640px) {
     .wide-only { display: none; }
-    .demo { --h: 640px; }
+    .demo { --h: 680px; }
+    /* An open entry gets the whole demo, not only the space under the filters. */
+    .demo-lens { position: relative; }
+    .demo-body { position: static; }
+    .demo-lens:has(.has-panel) > :not(.demo-body) { visibility: hidden; }
     .demo-file { font-size: 0; }
     .demo-file strong { font-size: 13px; }
     .hint { display: none; }
-    .chips { flex-wrap: nowrap; margin-inline: -16px; padding: 2px 16px; overflow-x: auto; scrollbar-width: none; }
+    .chips { flex-wrap: nowrap; width: calc(100% + 32px); margin-inline: -16px; padding: 2px 16px; overflow-x: auto; scrollbar-width: none; }
     .row:not(.is-group) { grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; }
     .row:not(.is-group) .msg { grid-column: 1 / -1; margin: 0; }
     .row.is-group { grid-template-columns: 30px minmax(0, 1fr); gap: 4px 10px; }
@@ -400,6 +415,9 @@ mark { padding: 0 2px; border-radius: 3px; background: var(--mark-bg); color: va
     .command { padding-left: 12px; }
     .command code { font-size: 13px; }
     .command button { padding: 0 14px; }
+    .quick { margin-left: -10px; }
+    .demo-sub { flex-wrap: wrap; row-gap: 0; }
+    .count { padding-block: 4px; }
     .axis .tip, .demo-note .keys { display: none; }
     .panel-head { gap: 8px; }
     .lines div { grid-template-columns: max-content; gap: 4px; }
