@@ -84,10 +84,10 @@
                         <label class="hidden-text" for="demo-search">Search</label>
                         <div class="search">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-                            <input type="search" id="demo-search" placeholder="Search messages and stack traces" autocomplete="off" spellcheck="false" aria-describedby="demo-hint">
+                            <input type="search" id="demo-search" placeholder="Search messages and stack traces" autocomplete="off" spellcheck="false">
                             <kbd aria-hidden="true">/</kbd>
                         </div>
-                        <p class="hint" id="demo-hint">Try <button type="button" data-try="card declined">card declined</button> <button type="button" data-try="payment -retry">payment -retry</button> <button type="button" data-try='"timed out"'>"timed out"</button></p>
+                        <button type="button" class="linkish" data-ask-open aria-haspopup="dialog">How to search</button>
                         <div class="filter-row">
                             <div class="chips" data-chips role="group" aria-label="Show entries by level. You can pick more than one."></div>
                             <div class="quick" role="group" aria-label="Show entries by time">
@@ -240,6 +240,37 @@ LogLens::auth(fn ($request) =&gt; $request-&gt;user()?-&gt;is_admin);</pre>
             </nav>
         </div>
     </footer>
+
+    <dialog class="ask" id="ask" aria-labelledby="ask-title">
+        <form method="dialog">
+            <h2 id="ask-title">How to search</h2>
+            <p>Log Lens looks in the message, the extra details and the stack trace. Big and small letters count as the same.</p>
+            <div class="ask-field">
+                <label for="ask-all">Has all of these words</label>
+                <input type="text" id="ask-all" autocomplete="off" spellcheck="false" aria-describedby="ask-all-note">
+                <p id="ask-all-note">For example, <code>order declined</code> finds entries that have both words, in any order.</p>
+            </div>
+            <div class="ask-field">
+                <label for="ask-exact">Has exactly this text</label>
+                <input type="text" id="ask-exact" autocomplete="off" spellcheck="false" aria-describedby="ask-exact-note">
+                <p id="ask-exact-note">For example, <code>timed out</code> finds these words side by side, in this order.</p>
+            </div>
+            <div class="ask-field">
+                <label for="ask-without">Leave out entries with</label>
+                <input type="text" id="ask-without" autocomplete="off" spellcheck="false" aria-describedby="ask-without-note">
+                <p id="ask-without-note">For example, <code>retry</code> takes every entry that says "retry" out of the list.</p>
+            </div>
+            <div class="ask-result" data-ask-result hidden>
+                <strong>This goes in the search box</strong>
+                <code data-ask-text></code>
+                <p>You can also type it there yourself: <code>" "</code> around exact text, and <code>-</code> in front of what to leave out.</p>
+            </div>
+            <div class="ask-actions">
+                <button type="button" data-ask-cancel>Cancel</button>
+                <button class="main" value="search">Search</button>
+            </div>
+        </form>
+    </dialog>
 
     <div class="toast" data-toast role="status" aria-live="polite"></div>
 </body>

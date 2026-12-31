@@ -412,7 +412,7 @@
             if (again) again.focus({ preventScroll: true });
         }
         else if ('allTimes' in d) change({ bucket: null, range: null });
-        else if (d.try) { search.value = d.try; change({ search: d.try, view: 'entries', key: null }); }
+        else if ('askOpen' in d) openAsk();
         else if (d.entry) { if (state.open === Number(d.entry)) closeEntry(true); else openEntry(Number(d.entry)); }
         else if (d.key) change({ view: 'entries', key: d.key });
         else if ('back' in d) change({ view: 'groups', key: null });
@@ -428,6 +428,56 @@
     });
 
     search.addEventListener('input', function () { change({ search: search.value }); });
+
+    // ---------- How to search ----------
+
+    var ask = document.getElementById('ask');
+    var askAll = document.getElementById('ask-all');
+    var askExact = document.getElementById('ask-exact');
+    var askWithout = document.getElementById('ask-without');
+
+    function pieces(text) { return text.match(/-?"[^"]+"|\S+/g) || []; }
+
+    // What the three boxes come to, written the way the search box takes it.
+    function asked() {
+        var exact = askExact.value.replace(/"/g, '').trim();
+        var without = pieces(askWithout.value)
+            .filter(function (p) { return p.replace(/[-"]/g, '') !== ''; })
+            .map(function (p) { return p.charAt(0) === '-' ? p : '-' + p; });
+        return [askAll.value.trim(), exact ? '"' + exact + '"' : ''].concat(without)
+            .filter(function (p) { return p !== ''; }).join(' ');
+    }
+
+    function showAsked() {
+        $('[data-ask-result]', ask).hidden = asked() === '';
+        $('[data-ask-text]', ask).textContent = asked();
+    }
+
+    function openAsk() {
+        var all = [], exact = '', without = [];
+        pieces(search.value).forEach(function (p) {
+            if (p.length > 1 && p.charAt(0) === '-') without.push(p.slice(1));
+            else if (!exact && /^".+"$/.test(p)) exact = p.slice(1, -1);
+            else all.push(p);
+        });
+        askAll.value = all.join(' ');
+        askExact.value = exact;
+        askWithout.value = without.join(' ');
+        showAsked();
+        ask.returnValue = '';
+        ask.showModal();
+        askAll.focus();
+    }
+
+    ask.addEventListener('input', showAsked);
+    ask.addEventListener('click', function (event) {
+        if (event.target === ask || event.target.closest('[data-ask-cancel]')) ask.close();
+    });
+    ask.addEventListener('close', function () {
+        if (ask.returnValue !== 'search') return;
+        search.value = asked();
+        change({ search: search.value });
+    });
 
     // Shortcuts only work while the demo has the keyboard, so they never get in the way of the page.
     demo.addEventListener('keydown', function (event) {
