@@ -1,4 +1,4 @@
-/* Log Lens 1.5 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
+/* Log Lens 1.5.1 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
 (function () {
     'use strict';
 
@@ -309,6 +309,8 @@
 
         if (target.closest('[data-open-help]')) { $('#ll-help').showModal(); return; }
 
+        if (target.closest('[data-open-search-help]')) { openSearchHelp(); return; }
+
         var dismiss = target.closest('[data-dismiss]');
         if (dismiss) { dismiss.closest('[data-dismissible]').remove(); return; }
 
@@ -574,6 +576,81 @@
                 field.disabled = false;
                 delete field.dataset.llSkipped;
             });
+        });
+    }
+
+    // ---------- How to search ----------
+
+    var ask = document.getElementById('ll-search-help');
+    var askMode = 'words';
+
+    function askField(name) { return $('[data-ask="' + name + '"]', ask); }
+
+    // The same pieces the server sees: -word, "two words" and -"two words".
+    function searchPieces(text) {
+        return (text.match(/-?"[^"]+"|\S+/g) || []);
+    }
+
+    // What the boxes come to, written the way the search box takes it.
+    function askedSearch() {
+        if (askMode === 'pattern') return askField('pattern').value.trim();
+        var exact = askField('exact').value.replace(/"/g, '').trim();
+        var without = searchPieces(askField('without').value)
+            .filter(function (piece) { return piece.replace(/[-"]/g, '') !== ''; })
+            .map(function (piece) { return piece.charAt(0) === '-' ? piece : '-' + piece; });
+        return [askField('all').value.trim(), exact ? '"' + exact + '"' : ''].concat(without)
+            .filter(function (piece) { return piece !== ''; }).join(' ');
+    }
+
+    function setAskMode(mode) {
+        askMode = mode;
+        $all('[data-ask-mode]', ask).forEach(function (btn) {
+            btn.setAttribute('aria-pressed', btn.dataset.askMode === mode ? 'true' : 'false');
+        });
+        $all('[data-ask-panel]', ask).forEach(function (panel) { panel.hidden = panel.dataset.askPanel !== mode; });
+        showAsked();
+    }
+
+    function showAsked() {
+        var text = askedSearch();
+        $('[data-ask-result]', ask).hidden = text === '' || askMode === 'pattern';
+        $('[data-ask-text]', ask).textContent = text;
+    }
+
+    function openSearchHelp() {
+        var text = document.getElementById('ll-search').value.trim();
+        var byPattern = $('[data-search-pattern]').value === '1';
+        var all = [], exact = '', without = [];
+        if (!byPattern) {
+            searchPieces(text).forEach(function (piece) {
+                if (piece.length > 1 && piece.charAt(0) === '-') without.push(piece.slice(1));
+                else if (!exact && /^".+"$/.test(piece)) exact = piece.slice(1, -1);
+                else all.push(piece);
+            });
+        }
+        askField('all').value = all.join(' ');
+        askField('exact').value = exact;
+        askField('without').value = without.join(' ');
+        askField('pattern').value = byPattern ? text : '';
+        setAskMode(byPattern ? 'pattern' : 'words');
+        ask.returnValue = '';
+        ask.showModal();
+        askField(byPattern ? 'pattern' : 'all').focus();
+    }
+
+    if (ask && filters) {
+        ask.addEventListener('input', showAsked);
+        ask.addEventListener('click', function (event) {
+            var mode = event.target.closest('[data-ask-mode]');
+            if (mode) setAskMode(mode.dataset.askMode);
+            // A click outside the box lands on the dialog itself.
+            if (event.target === ask || event.target.closest('[data-ask-cancel]')) ask.close();
+        });
+        ask.addEventListener('close', function () {
+            if (ask.returnValue !== 'search') return;
+            document.getElementById('ll-search').value = askedSearch();
+            $('[data-search-pattern]').value = askMode === 'pattern' && askedSearch() !== '' ? '1' : '';
+            submitFilters();
         });
     }
 

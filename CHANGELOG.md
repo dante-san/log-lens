@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1 — 2027-01-01
+
+### Changed
+- **Searching is easier to understand.** The line of rules under the search box is gone. A **How to search** button opens a pop-up with a box for words to find, a box for exact text and a box for what to leave out, each with an example. It also shows what to type if you want to write it yourself.
+- Pattern search moved from the tick box under the search field to the **Pattern** tab in that pop-up. The page says so when it is on, and old links with `regex=1` still work.
+
 ## 1.5.0 — 2027-01-01
 
 Nothing in it breaks 1.0, 1.3 or 1.4 setups. Old links keep working.

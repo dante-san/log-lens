@@ -43,6 +43,23 @@ it('highlights search words', function () {
         ->assertSee('<mark>Payment</mark> service down', false);
 });
 
+it('explains how to search in a pop-up, and keeps a pattern search on', function () {
+    $this->get('/logs')
+        ->assertOk()
+        ->assertSee('data-open-search-help', false)
+        ->assertSee('id="ll-search-help"', false)
+        ->assertSee('Has all of these words')
+        ->assertSee('<code>card declined</code> finds these words side by side', false)
+        ->assertSee('name="regex" value=""', false)
+        ->assertDontSee('loglens::ui.');
+
+    $this->get('/logs?regex=1&search=' . urlencode('payment|redeclare'))
+        ->assertOk()
+        ->assertSee('name="regex" value="1"', false)
+        ->assertSee('Pattern search is on')
+        ->assertSee('Payment');
+});
+
 it('warns about a broken search pattern', function () {
     $this->get('/logs?search=' . urlencode('payment (') . '&regex=1')
         ->assertOk()

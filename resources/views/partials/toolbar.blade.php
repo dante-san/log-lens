@@ -21,23 +21,20 @@
         </div>
 
         <div class="ll-field ll-field-search">
-            <label for="ll-search">{{ __('loglens::ui.search') }}</label>
+            @php $byPattern = ($filters['regex'] ?? '') === '1'; @endphp
+            <div class="ll-label-row">
+                <label for="ll-search">{{ __('loglens::ui.search') }}</label>
+                <button type="button" class="ll-link" data-open-search-help aria-haspopup="dialog">
+                    {{ $byPattern ? __('loglens::ui.pattern_on') : __('loglens::ui.search_help') }}
+                </button>
+            </div>
             <div class="ll-input-wrap">
                 <svg class="ll-icon" aria-hidden="true"><use href="#ll-i-search"></use></svg>
                 <input type="search" id="ll-search" name="search" value="{{ $filters['search'] ?? '' }}"
-                    placeholder="{{ __('loglens::ui.search_placeholder') }}" autocomplete="off" spellcheck="false"
-                    aria-describedby="ll-search-hint">
+                    placeholder="{{ __('loglens::ui.search_placeholder') }}" autocomplete="off" spellcheck="false">
                 <kbd class="ll-kbd" aria-hidden="true">/</kbd>
             </div>
-            <div class="ll-field-hint">
-                <span id="ll-search-hint">
-                    {!! ($filters['regex'] ?? '') === '1' ? __('loglens::ui.search_hint_pattern') : __('loglens::ui.search_hint') !!}
-                </span>
-                <label class="ll-check">
-                    <input type="checkbox" name="regex" value="1" @checked(($filters['regex'] ?? '') === '1')>
-                    {{ __('loglens::ui.pattern') }}
-                </label>
-            </div>
+            <input type="hidden" name="regex" value="{{ $byPattern ? '1' : '' }}" data-search-pattern>
         </div>
 
         <div class="ll-field ll-field-time">

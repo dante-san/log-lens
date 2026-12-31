@@ -160,12 +160,14 @@ php artisan vendor:publish --tag=loglens-config
 
 ### Search
 
+Type words in the search box, or click **How to search** next to it. The pop-up has a box for words to find, a box for exact text and a box for what to leave out, and writes the search for you.
+
 | You type | You get |
 |---|---|
 | `payment failed` | Entries that have both words |
 | `payment -retry` | Entries with "payment" but not "retry" |
 | `"payment failed"` | The exact words, in that order |
-| `timeout\|refused` with **Pattern** ticked | A regular expression |
+| `timeout\|refused` in the **Pattern** tab of the pop-up | Entries that match the regular expression |
 
 Search looks at the message, the extra details and the stack trace. Use From and To for a time range, pick Last hour, Today or Last 7 days, or click a bar in the timeline.
 

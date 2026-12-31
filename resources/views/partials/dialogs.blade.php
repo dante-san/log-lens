@@ -53,3 +53,5 @@
         </div>
     </form>
 </dialog>
+
+@include('loglens::partials.search-help')
