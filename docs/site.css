@@ -156,6 +156,7 @@ kbd {
 h1 { max-width: 11ch; font-size: clamp(2.6rem, 6.6vw, 5.1rem); line-height: .98; letter-spacing: -.038em; }
 .hero-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 .hero-side p { max-width: 46ch; color: var(--muted); font-size: 1.12rem; }
+.hero-side .release { font-size: 1rem; }
 
 .command {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -345,6 +346,7 @@ mark { padding: 0 2px; border-radius: 3px; background: var(--mark-bg); color: va
 
 .code { padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--code-bg); font-size: 14px; line-height: 1.7; overflow-x: auto; }
 .code span, .code i { color: var(--muted); font-style: normal; }
+.code .bad { color: var(--error); font-weight: 400; }
 
 .facts div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 24px; padding: 11px 0; border-bottom: 1px solid var(--border); }
 .facts div:last-child { border: 0; }
