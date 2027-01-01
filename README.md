@@ -137,7 +137,7 @@ php artisan vendor:publish --tag=loglens-config
 | `gate` | `null` | Name of a gate that must allow the user |
 | `max_entries` | `500` | Entries on each page by default. People can also pick 25, 50, 100, 250 or 500 above the list |
 | `allow_upload` | `true` | Show the Upload button |
-| `upload_max_kb` | `10240` | Largest file that can be uploaded, in kilobytes |
+| `upload_max_kb` | `10240` | Largest file that can be uploaded, in kilobytes. PHP's own upload limit counts too |
 | `allow_clear` | `true` | Show the Empty file button |
 | `allow_delete` | `null` | Show the Delete file button; `null` follows `allow_clear` |
 | `production_warning` | `true` | Warn when the page is open to everyone in production |
@@ -151,7 +151,7 @@ php artisan vendor:publish --tag=loglens-config
 | `paths` | `null` | Folders to read; `null` means `storage/logs`. See [Folders](#folders) |
 | `subfolders` | `true` | Also read folders inside those folders |
 | `subfolder_depth` | `3` | How many folders deep to look |
-| `max_files` | `1000` | Most files listed |
+| `max_files` | `1000` | Most files listed, newest first |
 | `formats` | all built in | Log formats to try, see [Log formats](#log-formats) |
 | `api` | `true` | Turn the [JSON API](#json-api) on or off |
 | `api_middleware` | `null` | Middleware for the API only; `null` uses `middleware` |

@@ -12,5 +12,7 @@ return [
     'delete_off' => 'Deleting log files is turned off.',
     'upload_off' => 'Uploading log files is turned off.',
     'upload_type' => 'Only .log and .txt files can be uploaded.',
+    'upload_not_text' => 'This file is not plain text, so it can\'t be shown.',
+    'not_changed' => ':name could not be changed. The website is not allowed to write to this file.',
     'pattern_invalid' => 'This pattern is not valid, so it was searched as plain text.',
 ];

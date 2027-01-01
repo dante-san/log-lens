@@ -4,6 +4,7 @@ namespace Laxmidhar\LogLens\Console;
 
 use Illuminate\Console\Command;
 use Laxmidhar\LogLens\Services\LogFiles;
+use Laxmidhar\LogLens\Services\LogParser;
 
 class PruneCommand extends Command
 {
@@ -15,7 +16,7 @@ class PruneCommand extends Command
 
     protected $description = 'Delete old log files';
 
-    public function handle(LogFiles $files): int
+    public function handle(LogFiles $files, LogParser $parser): int
     {
         $days = (string) $this->option('days');
         if (!ctype_digit($days) || (int) $days < 1) {
@@ -58,6 +59,7 @@ class PruneCommand extends Command
                 $this->components->warn($file['id'] . ' was changed just now, so it was kept.');
                 continue;
             }
+            $parser->forget($file['path']);
             if (is_file($file['path']) && !@unlink($file['path'])) {
                 $this->components->error($file['id'] . ' could not be deleted.');
                 $failed++;

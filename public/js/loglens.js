@@ -1,4 +1,4 @@
-/* Log Lens 1.5.1 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
+/* Log Lens 1.5.2 — no dependencies. Served by the package at {prefix}/_assets/loglens.js */
 (function () {
     'use strict';
 
@@ -369,6 +369,8 @@
     var liveSize = Number(config.size || 0);
     var pendingHtml = '';
     var pendingCount = 0;
+    var polling = false; // one check at a time, so a slow answer never adds the same entries twice
+    var pollFails = 0;
     var needsReload = null; // the message to show when only a reload can bring the list up to date
 
     function tailUrl() {
@@ -408,11 +410,15 @@
     }
 
     function poll() {
-        if (document.hidden || needsReload) return;
+        if (document.hidden || needsReload || polling) return;
+        polling = true;
         fetch(tailUrl(), { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
-            .then(function (response) { return response.ok ? response.json() : null; })
+            .then(function (response) {
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                return response.json();
+            })
             .then(function (data) {
-                if (!data) return;
+                pollFails = 0;
                 if (data.reset || data.skipped) {
                     needsReload = data.reset ? 'file_changed' : 'live_skipped';
                     updatePill();
@@ -430,7 +436,15 @@
                     }
                 }
             })
-            .catch(function () {});
+            .catch(function () {
+                // One miss can be a short hiccup. Several in a row: signed out, or the site is down.
+                pollFails++;
+                if (pollFails >= 3) {
+                    needsReload = 'live_lost';
+                    updatePill();
+                }
+            })
+            .finally(function () { polling = false; });
     }
 
     function setLive(on) {
@@ -947,10 +961,13 @@
     function fillCounts() {
         if (document.body.getAttribute('data-ready') !== '0') return;
         fetch(window.location.href, { headers: { 'X-LogLens-Fill': '1', 'Accept': 'text/html' }, credentials: 'same-origin' })
-            .then(function (response) { return response.ok ? response.text() : null; })
+            .then(function (response) {
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                return response.text();
+            })
             .then(function (html) {
-                if (!html) return;
                 var next = new DOMParser().parseFromString(html, 'text/html');
+                if (!$('[data-fill]', next)) throw new Error('Not the log page'); // signed out, for example
                 $all('[data-fill]', next).forEach(function (fresh) {
                     var name = fresh.getAttribute('data-fill');
                     var old = $('[data-fill="' + name + '"]');
@@ -961,7 +978,11 @@
                 document.body.setAttribute('data-ready', '1');
                 if (currentOffset !== null) markCurrent(currentOffset);
             })
-            .catch(function () {});
+            .catch(function () {
+                // Without this the page would say "Counting" forever.
+                $all('.ll-counting, .ll-empty .ll-spinner ~ p').forEach(function (el) { el.textContent = t('count_failed'); });
+                $all('.ll-empty .ll-spinner, .ll-empty .ll-spinner ~ h2').forEach(function (el) { el.hidden = true; });
+            });
     }
 
     fillCounts();

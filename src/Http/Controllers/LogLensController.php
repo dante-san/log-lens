@@ -4,6 +4,7 @@ namespace Laxmidhar\LogLens\Http\Controllers;
 
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\File;
 use Illuminate\Validation\ValidationException;
@@ -11,6 +12,7 @@ use Laxmidhar\LogLens\LogLens;
 use Laxmidhar\LogLens\Services\LogFiles;
 use Laxmidhar\LogLens\Services\LogParser;
 use Laxmidhar\LogLens\Support\Filters;
+use Laxmidhar\LogLens\Support\Json;
 use Laxmidhar\LogLens\Support\ViewState;
 
 class LogLensController extends Controller
@@ -59,8 +61,9 @@ class LogLensController extends Controller
         $stats = $statsReady ? $result['stats'] : array_fill_keys(LogParser::LEVELS, 0);
 
         $selectedEntry = null;
-        if ($request->filled('entry') && ctype_digit((string) $request->query('entry'))) {
-            $selectedEntry = $this->parser->entryAt($currentFile, (int) $request->query('entry'));
+        $asked = Filters::text($request, 'entry');
+        if (ctype_digit($asked)) {
+            $selectedEntry = $this->parser->entryAt($currentFile, (int) $asked);
         }
 
         $currentPage = (int) $result['current_page'];
@@ -114,7 +117,7 @@ class LogLensController extends Controller
             'selectedEntry' => $selectedEntry,
             'canUpload' => (bool) config('loglens.allow_upload', true),
             'canClear' => (bool) config('loglens.allow_clear', true),
-            'uploadMaxKb' => (int) config('loglens.upload_max_kb', 10240),
+            'uploadMaxKb' => $this->uploadMaxKb(),
             'showProductionWarning' => (bool) config('loglens.production_warning', true)
                 && app()->environment('production')
                 && !LogLens::isProtected(),
@@ -176,19 +179,19 @@ class LogLensController extends Controller
     public function entry(Request $request)
     {
         $file = $this->resolveFile($request->query('file'));
-        $offset = (string) $request->query('offset', '');
+        $offset = Filters::text($request, 'offset');
 
         $entry = ($file !== null && ctype_digit($offset))
             ? $this->parser->entryAt($file, (int) $offset)
             : null;
 
         if ($entry === null) {
-            return response()->json(['message' => __('loglens::messages.entry_missing')], 404);
+            return Json::response(['message' => __('loglens::messages.entry_missing')], 404);
         }
 
         $entry['relative'] = $this->relativeTime($entry['timestamp']);
 
-        return response()->json([
+        return Json::response([
             'entry' => $entry,
             'html' => view('loglens::partials.detail-body', [
                 'entry' => $entry,
@@ -203,10 +206,10 @@ class LogLensController extends Controller
     public function tail(Request $request)
     {
         $found = $this->files()->find($request->query('file'));
-        $after = (string) $request->query('after', '');
+        $after = Filters::text($request, 'after');
 
         if ($found === null || !ctype_digit($after)) {
-            return response()->json(['message' => __('loglens::messages.file_missing')], 404);
+            return Json::response(['message' => __('loglens::messages.file_missing')], 404);
         }
 
         $filters = Filters::fromRequest($request);
@@ -223,7 +226,7 @@ class LogLensController extends Controller
             'hide' => $filters['hide'],
         ]);
 
-        return response()->json([
+        return Json::response([
             'count' => $result['count'],
             'size' => $result['size'],
             'reset' => $result['reset'],
@@ -242,7 +245,11 @@ class LogLensController extends Controller
         $found = $this->files()->find($file ?? $request->query('file', 'laravel.log'));
 
         if ($found !== null) {
-            File::put($found['path'], '');
+            if (@file_put_contents($found['path'], '') === false) {
+                return redirect()->to(LogFiles::route('loglens.index', $found['id']))
+                    ->with('error', __('loglens::messages.not_changed', ['name' => $found['name']]));
+            }
+            $this->parser->forget($found['path']);
 
             return redirect()->to(LogFiles::route('loglens.index', $found['id']))
                 ->with('success', __('loglens::messages.cleared'));
@@ -257,9 +264,15 @@ class LogLensController extends Controller
 
         $found = $this->files()->find($file ?? $request->query('file'));
 
-        if ($found !== null && File::delete($found['path'])) {
-            return redirect()->route('loglens.index')
-                ->with('success', __('loglens::messages.deleted', ['name' => $found['name']]));
+        if ($found !== null) {
+            $this->parser->forget($found['path']);
+            if (File::delete($found['path'])) {
+                return redirect()->route('loglens.index')
+                    ->with('success', __('loglens::messages.deleted', ['name' => $found['name']]));
+            }
+
+            return redirect()->to(LogFiles::route('loglens.index', $found['id']))
+                ->with('error', __('loglens::messages.not_changed', ['name' => $found['name']]));
         }
 
         return redirect()->route('loglens.index')->with('error', __('loglens::messages.not_found'));
@@ -294,7 +307,7 @@ class LogLensController extends Controller
         abort_unless((bool) config('loglens.allow_upload', true), 403, __('loglens::messages.upload_off'));
 
         $request->validate([
-            'logFile' => 'required|file|mimes:log,txt|max:' . (int) config('loglens.upload_max_kb', 10240),
+            'logFile' => 'required|file|max:' . (int) config('loglens.upload_max_kb', 10240),
         ]);
 
         $file = $request->file('logFile');
@@ -304,8 +317,15 @@ class LogLensController extends Controller
             throw ValidationException::withMessages(['logFile' => __('loglens::messages.upload_type')]);
         }
 
+        // The name says it is a log. Look inside too: text files have no zero bytes. Guessing the type from
+        // the text, as the "mimes" rule does, refuses real logs such as JSON ones.
+        if (str_contains((string) file_get_contents($file->getPathname(), false, null, 0, 65536), "\0")) {
+            throw ValidationException::withMessages(['logFile' => __('loglens::messages.upload_not_text')]);
+        }
+
         $name = pathinfo((string) $file->getClientOriginalName(), PATHINFO_FILENAME);
-        $safeName = preg_replace('/[^A-Za-z0-9._-]/', '_', $name) ?: 'loglens';
+        // No dots, so a name like "page.php.log" can't be taken for a program by a web server.
+        $safeName = preg_replace('/[^A-Za-z0-9_-]/', '_', $name) ?: 'loglens';
         $filename = $safeName . '-' . now()->format('YmdHis') . '.' . $extension;
 
         $folder = $this->files()->uploadPath();
@@ -318,11 +338,22 @@ class LogLensController extends Controller
             return redirect()->route('loglens.index', ['file' => $filename])->with('success', $message);
         }
 
-        return response()->json([
+        return Json::response([
             'success' => true,
             'filename' => $filename,
             'message' => $message,
         ]);
+    }
+
+    /**
+     * The largest upload that works: the setting, or PHP's own limit when that is lower.
+     */
+    private function uploadMaxKb(): int
+    {
+        $setting = (int) config('loglens.upload_max_kb', 10240);
+        $php = (int) floor(UploadedFile::getMaxFilesize() / 1024);
+
+        return $php > 0 ? min($setting, $php) : $setting;
     }
 
     private function canDelete(): bool
@@ -377,6 +408,10 @@ class LogLensController extends Controller
 
     private function relativeTime(string $timestamp): string
     {
+        if ($timestamp === '') {
+            return '';
+        }
+
         try {
             return Carbon::parse($timestamp)->diffForHumans();
         } catch (\Throwable) {

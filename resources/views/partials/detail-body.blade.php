@@ -1,9 +1,9 @@
 @php
     use Laxmidhar\LogLens\Support\Editor;
 
-    $jsonFlags = JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
+    $jsonFlags = JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
     try {
-        $relative = \Carbon\Carbon::parse($entry['timestamp'])->diffForHumans();
+        $relative = $entry['timestamp'] === '' ? '' : \Carbon\Carbon::parse($entry['timestamp'])->diffForHumans();
     } catch (\Throwable $e) {
         $relative = '';
     }

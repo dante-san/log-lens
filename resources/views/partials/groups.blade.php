@@ -3,8 +3,8 @@
         @foreach ($groups as $group)
             @php
                 try {
-                    $lastSeen = \Carbon\Carbon::parse($group['last'])->diffForHumans();
-                    $firstSeen = \Carbon\Carbon::parse($group['first'])->diffForHumans();
+                    $lastSeen = $group['last'] === '' ? '' : \Carbon\Carbon::parse($group['last'])->diffForHumans();
+                    $firstSeen = $group['first'] === '' ? '' : \Carbon\Carbon::parse($group['first'])->diffForHumans();
                 } catch (\Throwable $e) {
                     $lastSeen = $group['last'];
                     $firstSeen = $group['first'];
@@ -19,7 +19,9 @@
                     <span class="ll-badge ll-badge-{{ $group['level'] }}">{{ strtoupper($group['level']) }}</span>
                     <span class="ll-entry-body">
                         <span class="ll-entry-msg">{{ $ui->highlight($group['message']) }}</span>
-                        <span class="ll-entry-exc">{{ __('loglens::ui.seen', ['last' => $lastSeen, 'first' => $firstSeen]) }}</span>
+                        @if ($lastSeen !== '' && $firstSeen !== '')
+                            <span class="ll-entry-exc">{{ __('loglens::ui.seen', ['last' => $lastSeen, 'first' => $firstSeen]) }}</span>
+                        @endif
                     </span>
                     <svg class="ll-icon ll-entry-more" aria-hidden="true"><use href="#ll-i-chevron-right"></use></svg>
                 </a>

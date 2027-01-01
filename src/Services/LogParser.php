@@ -17,7 +17,7 @@ class LogParser
      * Matches the first line of a Laravel / Monolog line-formatted entry, for example
      * "[2026-02-23 11:07:15] local.ERROR: message" or "[2026-02-23T11:07:15.123456+00:00] production.INFO: message".
      */
-    public const HEADER_PATTERN = '/^\[(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\]\s+(?:([\w\-]+)\.)?(\w+):\s?(.*)$/';
+    public const HEADER_PATTERN = '/^\[(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\]\s+(?:([\w\-.]+)\.)?(\w+):\s?(.*)$/';
 
     /**
      * Most distinct messages tracked for the grouped view. Anything past this is counted as "other".
@@ -36,7 +36,13 @@ class LogParser
     private const QUICK_CATCH_UP = 8388608;
 
     /** Bump when the index layout changes, so old index files are rebuilt. */
-    private const INDEX_VERSION = 1;
+    private const INDEX_VERSION = 2;
+
+    /** Highest page number that is looked up, so a made-up address can't overflow the sums below. */
+    private const MAX_PAGE = 1000000000;
+
+    /** Some editors put these bytes at the start of a file. */
+    private const BOM = "\xEF\xBB\xBF";
 
     /**
      * @var array<string, array<string, int>>
@@ -82,7 +88,7 @@ class LogParser
      */
     public function parse(string $filePath, array $filters, int $page, int $perPage): array
     {
-        $page = max(1, $page);
+        $page = min(self::MAX_PAGE, max(1, $page));
         $perPage = max(1, $perPage);
 
         if (!is_file($filePath) || filesize($filePath) === 0) {
@@ -92,7 +98,7 @@ class LogParser
         $ttl = (int) config('loglens.cache_ttl', 0);
         if ($ttl > 0) {
             $key = 'loglens:' . md5(implode('|', [
-                $filePath, filesize($filePath), filemtime($filePath), json_encode($filters), $page, $perPage,
+                $filePath, filesize($filePath), filemtime($filePath), serialize($filters), $page, $perPage,
             ]));
 
             $result = Cache::remember($key, $ttl, fn () => $this->page($filePath, $filters, $page, $perPage));
@@ -121,7 +127,7 @@ class LogParser
      */
     public function page(string $filePath, array $filters, int $page, int $perPage, bool $complete = true): array
     {
-        $page = max(1, $page);
+        $page = min(self::MAX_PAGE, max(1, $page));
         $perPage = max(1, $perPage);
         $done = ['ready' => true, 'has_older' => false];
 
@@ -146,6 +152,10 @@ class LogParser
         $known = ['stats' => $this->statsOf($index), 'error' => $f['regex_error']] + $done;
         if (!$searching) {
             $known['timeline'] = $this->timeline($this->hoursOf($index, $f['levels']));
+        }
+
+        if ($complete && ($searching || $timed || $f['group'] !== '')) {
+            $this->allowTime();
         }
 
         // A search can match anything, so only a full read gives its count.
@@ -335,6 +345,9 @@ class LogParser
     {
         $filters = $this->normaliseFilters($filters);
         $limits = $this->limitPatterns($filters);
+        if (is_file($filePath) && filesize($filePath) >= $this->indexAfter()) {
+            $this->allowTime();
+        }
 
         try {
             foreach ($this->entries($filePath) as $entry) {
@@ -400,6 +413,7 @@ class LogParser
         if ($handle) {
             $read = 0;
             while (count($lines) < 30 && $read < 65536 && ($line = fgets($handle)) !== false) {
+                $line = $this->withoutBom($line, $read);
                 $read += strlen($line);
                 $line = rtrim($line, "\r\n");
                 if (trim($line) !== '') {
@@ -476,6 +490,9 @@ class LogParser
                 }
 
                 $line = rtrim($line, "\r\n");
+                if ($offset === 0) {
+                    $line = $this->withoutBom($line, 0);
+                }
                 if (trim($line) === '') {
                     continue;
                 }
@@ -561,6 +578,9 @@ class LogParser
 
                 for ($i = count($lines) - 1; $i >= 0; $i--) {
                     $line = rtrim($lines[$i], "\r");
+                    if ($offsets[$i] === 0) {
+                        $line = $this->withoutBom($line, 0);
+                    }
                     if (trim($line) === '') {
                         continue;
                     }
@@ -821,6 +841,34 @@ class LogParser
     }
 
     /**
+     * Reading a very big file from start to end can outlast PHP's time limit.
+     */
+    private function allowTime(): void
+    {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+    }
+
+    /**
+     * Remove what is saved about a file. It holds messages from the log, so it should not outlive them.
+     * Call this before the file is deleted.
+     */
+    public function forget(string $filePath): void
+    {
+        $store = app(IndexStore::class);
+        foreach (array_keys($this->formats()) as $format) {
+            $store->forget($this->indexKey($filePath, $format));
+        }
+        unset($this->formatMemo[$filePath]);
+    }
+
+    private function indexKey(string $filePath, string $format): string
+    {
+        return md5((realpath($filePath) ?: $filePath) . '|' . $format . '|' . self::INDEX_VERSION);
+    }
+
+    /**
      * The saved index of a file, brought up to date with the lines added since it was saved.
      *
      * Returns null when $complete is false and that would take long: no index yet, a lot was added, or
@@ -831,7 +879,7 @@ class LogParser
     private function index(string $filePath, bool $complete): ?array
     {
         $store = app(IndexStore::class);
-        $key = md5((realpath($filePath) ?: $filePath) . '|' . $this->formatFor($filePath)->name() . '|' . self::INDEX_VERSION);
+        $key = $this->indexKey($filePath, $this->formatFor($filePath)->name());
 
         clearstatcache(true, $filePath);
         $size = (int) filesize($filePath);
@@ -862,9 +910,7 @@ class LogParser
             // Reading a very big file once can outlast PHP's time limit. Finish and save it even if the
             // page is closed, so the work is not lost.
             if ($complete && $end - ($saved['pos'] ?? 0) > $this->indexAfter()) {
-                if (function_exists('set_time_limit')) {
-                    @set_time_limit(0);
-                }
+                $this->allowTime();
                 ignore_user_abort(true);
             }
 
@@ -979,6 +1025,9 @@ class LogParser
             fseek($handle, (int) $state['pos']);
             while (($offset = (int) ftell($handle)) < $end && ($line = fgets($handle)) !== false) {
                 $line = rtrim($line, "\r\n");
+                if ($offset === 0) {
+                    $line = $this->withoutBom($line, 0);
+                }
                 if ($line === '' || trim($line) === '') {
                     continue;
                 }
@@ -1311,12 +1360,22 @@ class LogParser
             return ['unit' => 'hour', 'buckets' => [], 'max' => 0];
         }
 
-        ksort($hours);
-        $first = strtotime(array_key_first($hours) . ':00:00');
-        $last = strtotime(array_key_last($hours) . ':00:00');
-        if ($first === false || $last === false) {
+        // Counted in UTC, whatever the app's time zone is: there every day has 24 hours, so bars line up
+        // on days when the clock changes. Entries without a real date are left out.
+        $times = [];
+        foreach ($hours as $hour => $counts) {
+            $time = preg_match('/^\d{4}-\d{2}-\d{2} \d{2}$/', (string) $hour) ? strtotime($hour . ':00:00 UTC') : false;
+            if ($time !== false) {
+                $times[$time] = $counts;
+            }
+        }
+        if ($times === []) {
             return ['unit' => 'hour', 'buckets' => [], 'max' => 0];
         }
+
+        ksort($times);
+        $first = (int) array_key_first($times);
+        $last = (int) array_key_last($times);
 
         $span = $last - $first;
         if ($span <= 48 * 3600) {
@@ -1332,24 +1391,24 @@ class LogParser
         // Start of the bar a moment falls in, and the start of the bar after it.
         $startOf = static function (int $t) use ($unit): int {
             return match ($unit) {
-                'hour' => (int) strtotime(date('Y-m-d H:00:00', $t)),
-                '6 hours' => (int) strtotime(date('Y-m-d', $t) . sprintf(' %02d:00:00', intdiv((int) date('G', $t), 6) * 6)),
-                'day' => (int) strtotime(date('Y-m-d', $t)),
-                default => (int) strtotime(date('Y-m-01', $t)),
+                'hour' => $t - self::over($t, 3600),
+                '6 hours' => $t - self::over($t, 6 * 3600),
+                'day' => $t - self::over($t, 86400),
+                default => (int) gmmktime(0, 0, 0, (int) gmdate('n', $t), 1, (int) gmdate('Y', $t)),
             };
         };
         $nextOf = static function (int $t) use ($unit): int {
-            return (int) strtotime(match ($unit) {
-                'hour' => '+1 hour',
-                '6 hours' => '+6 hours',
-                'day' => '+1 day',
-                default => '+1 month',
-            }, $t);
+            return match ($unit) {
+                'hour' => $t + 3600,
+                '6 hours' => $t + 6 * 3600,
+                'day' => $t + 86400,
+                default => (int) gmmktime(0, 0, 0, (int) gmdate('n', $t) + 1, 1, (int) gmdate('Y', $t)),
+            };
         };
 
         $merged = [];
-        foreach ($hours as $hour => $counts) {
-            $key = $startOf((int) strtotime($hour . ':00:00'));
+        foreach ($times as $time => $counts) {
+            $key = $startOf($time);
             $merged[$key] = $merged[$key] ?? ['total' => 0, 'error' => 0, 'warning' => 0];
             foreach ($counts as $name => $value) {
                 $merged[$key][$name] += $value;
@@ -1357,18 +1416,16 @@ class LogParser
         }
 
         $buckets = [];
-        $max = 0;
         for ($t = $startOf($first); $t <= $last; $t = $nextOf($t)) {
             $next = $nextOf($t);
             $counts = $merged[$t] ?? ['total' => 0, 'error' => 0, 'warning' => 0];
-            $max = max($max, $counts['total']);
             $buckets[] = $counts + [
-                'from' => date('Y-m-d\TH:i', $t),
-                'to' => date('Y-m-d\TH:i', $next - 60),
+                'from' => gmdate('Y-m-d\TH:i', $t),
+                'to' => gmdate('Y-m-d\TH:i', $next - 60),
                 'label' => match ($unit) {
-                    'hour', '6 hours' => date('M j, H:00', $t),
-                    'day' => date('D, M j', $t),
-                    default => date('F Y', $t),
+                    'hour', '6 hours' => gmdate('M j, H:00', $t),
+                    'day' => gmdate('D, M j', $t),
+                    default => gmdate('F Y', $t),
                 },
             ];
         }
@@ -1376,7 +1433,20 @@ class LogParser
         // Keep the newest 120 bars at most.
         $buckets = array_slice($buckets, -120);
 
-        return ['unit' => $unit, 'buckets' => $buckets, 'max' => $max];
+        return ['unit' => $unit, 'buckets' => $buckets, 'max' => max(array_column($buckets, 'total'))];
+    }
+
+    /**
+     * What is left over after dividing, never below zero, so times before 1970 work too.
+     */
+    private static function over(int $time, int $step): int
+    {
+        return (($time % $step) + $step) % $step;
+    }
+
+    private function withoutBom(string $line, int $offset): string
+    {
+        return $offset === 0 && str_starts_with($line, self::BOM) ? substr($line, 3) : $line;
     }
 
     /**
@@ -1391,7 +1461,7 @@ class LogParser
             return null;
         }
 
-        $line = rtrim($line, "\r\n");
+        $line = $this->withoutBom(rtrim($line, "\r\n"), $offset);
         $parts = $format->start($line);
         if ($parts === null) {
             return null;
@@ -1530,22 +1600,41 @@ class LogParser
         $haystack = $entry['message'] . "\n" . $entry['context'];
 
         if ($filters['pattern'] !== null) {
-            return @preg_match($filters['pattern'], $haystack) === 1;
+            $found = @preg_match($filters['pattern'], $haystack);
+            if ($found === false && preg_last_error() === PREG_BAD_UTF8_ERROR) {
+                // Patterns only work on valid text, so swap broken bytes for "?" and look again.
+                $found = @preg_match($filters['pattern'], mb_scrub($haystack, 'UTF-8'));
+            }
+
+            return $found === 1;
         }
 
         foreach ($filters['include'] as $term) {
-            if (stripos($haystack, $term) === false) {
+            if (!self::contains($haystack, $term)) {
                 return false;
             }
         }
 
         foreach ($filters['exclude'] as $term) {
-            if (stripos($haystack, $term) !== false) {
+            if (self::contains($haystack, $term)) {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /**
+     * True when the text has the word, in capitals or not. stripos() only knows A to Z, so words with other
+     * letters take the slower way.
+     */
+    private static function contains(string $text, string $word): bool
+    {
+        if (preg_match('/[^\x00-\x7F]/', $word) !== 1) {
+            return stripos($text, $word) !== false;
+        }
+
+        return str_contains($text, $word) || mb_stripos($text, $word, 0, 'UTF-8') !== false;
     }
 
     /**

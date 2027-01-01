@@ -8,6 +8,7 @@ use Illuminate\Routing\Controller;
 use Laxmidhar\LogLens\Services\LogFiles;
 use Laxmidhar\LogLens\Services\LogParser;
 use Laxmidhar\LogLens\Support\Filters;
+use Laxmidhar\LogLens\Support\Json;
 
 /**
  * Read-only JSON API. Same access checks as the page.
@@ -36,7 +37,7 @@ class ApiController extends Controller
             'format' => $this->parser->formatFor($file['path'])->name(),
         ], $this->logFiles()->all());
 
-        return response()->json(['data' => $data]);
+        return Json::response(['data' => $data]);
     }
 
     public function entries(Request $request): JsonResponse
@@ -50,7 +51,7 @@ class ApiController extends Controller
         $filters = Filters::fromRequest($request);
         $result = $this->parser->parse($file['path'], $filters, max(1, (int) $request->query('page', 1)), $perPage);
 
-        return response()->json([
+        return Json::response([
             'data' => array_map(fn ($entry) => $this->clean($entry), $result['entries']),
             'meta' => [
                 'file' => $file['id'],
@@ -71,10 +72,10 @@ class ApiController extends Controller
         $entry = $file !== null && ctype_digit($offset) ? $this->parser->entryAt($file['path'], (int) $offset) : null;
 
         if ($entry === null) {
-            return response()->json(['message' => __('loglens::messages.entry_missing')], 404);
+            return Json::response(['message' => __('loglens::messages.entry_missing')], 404);
         }
 
-        return response()->json(['data' => $this->clean($entry)]);
+        return Json::response(['data' => $this->clean($entry)]);
     }
 
     public function groups(Request $request): JsonResponse
@@ -87,7 +88,7 @@ class ApiController extends Controller
         $filters = Filters::fromRequest($request);
         $result = $this->parser->parse($file['path'], $filters + ['groups' => true], 1, 1);
 
-        return response()->json([
+        return Json::response([
             'data' => array_map(fn ($group) => [
                 'hash' => $group['hash'],
                 'level' => $group['level'],
@@ -116,7 +117,7 @@ class ApiController extends Controller
         $filters = Filters::fromRequest($request);
         $result = $this->parser->parse($file['path'], $filters, 1, 1);
 
-        return response()->json([
+        return Json::response([
             'data' => [
                 'levels' => $result['stats'],
                 'total' => array_sum($result['stats']),
@@ -145,7 +146,7 @@ class ApiController extends Controller
 
     private function missing(): JsonResponse
     {
-        return response()->json(['message' => __('loglens::messages.file_missing')], 404);
+        return Json::response(['message' => __('loglens::messages.file_missing')], 404);
     }
 
     /**

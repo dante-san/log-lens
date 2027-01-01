@@ -15,6 +15,9 @@ class JsonFormat extends AbstractFormat
         400 => 'error', 500 => 'critical', 550 => 'alert', 600 => 'emergency',
     ];
 
+    /** Levels of pino and bunyan, the common JSON loggers of Node. */
+    private const NODE_NUMBERS = [10 => 'debug', 20 => 'debug', 30 => 'info', 40 => 'warning', 50 => 'error', 60 => 'critical'];
+
     private const KNOWN = [
         'message', 'msg', 'level', 'level_name', 'levelname', 'severity', 'datetime', '@timestamp', 'timestamp',
         'time', 'ts', 'channel', 'context', 'extra',
@@ -36,7 +39,7 @@ class JsonFormat extends AbstractFormat
             return null;
         }
 
-        $data = json_decode($line, true);
+        $data = json_decode($line, true, 512, JSON_INVALID_UTF8_SUBSTITUTE);
         if (!is_array($data)) {
             return null;
         }
@@ -49,7 +52,7 @@ class JsonFormat extends AbstractFormat
         return [
             'timestamp' => $this->time($data['datetime'] ?? $data['@timestamp'] ?? $data['timestamp'] ?? $data['time'] ?? $data['ts'] ?? ''),
             'level' => $this->levelFrom($data),
-            'message' => is_scalar($message) ? (string) $message : (string) json_encode($message),
+            'message' => $this->text($message),
             'env' => is_string($data['channel'] ?? null) ? $data['channel'] : '',
             // The whole line, so search looks at every field.
             'context' => $line . "\n",
@@ -58,7 +61,7 @@ class JsonFormat extends AbstractFormat
 
     public function enrich(array $entry, LogParser $parser): array
     {
-        $data = json_decode((string) ($entry['raw'] ?? ''), true);
+        $data = json_decode((string) ($entry['raw'] ?? ''), true, 512, JSON_INVALID_UTF8_SUBSTITUTE);
         $data = is_array($data) ? $data : [];
 
         $context = is_array($data['context'] ?? null) ? $data['context'] : [];
@@ -82,11 +85,11 @@ class JsonFormat extends AbstractFormat
         $entry['frames'] = [];
 
         if (is_array($exception)) {
-            [$file, $line] = $this->fileAndLine((string) ($exception['file'] ?? ''));
+            [$file, $line] = $this->fileAndLine($this->text($exception['file'] ?? ''));
             $entry['exception'] = [
-                'class' => (string) ($exception['class'] ?? 'Exception'),
-                'code' => (int) ($exception['code'] ?? 0),
-                'message' => (string) ($exception['message'] ?? ''),
+                'class' => $this->text($exception['class'] ?? 'Exception'),
+                'code' => is_numeric($exception['code'] ?? null) ? (int) $exception['code'] : 0,
+                'message' => $this->text($exception['message'] ?? ''),
                 'file' => $file,
                 'line' => $line,
             ];
@@ -136,13 +139,13 @@ class JsonFormat extends AbstractFormat
     {
         $value = $data['level_name'] ?? $data['levelname'] ?? $data['level'] ?? $data['severity'] ?? 'info';
 
-        if (is_int($value) || ctype_digit((string) $value)) {
-            $number = (int) $value;
+        if (is_int($value) || is_float($value) || (is_string($value) && ctype_digit($value))) {
+            $number = max(0, (int) $value);
             // Monolog numbers, or syslog numbers 0-7.
             if ($number <= 7) {
                 return ['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'info', 'debug'][$number];
             }
-            foreach (array_reverse(self::NUMBERS, true) as $min => $name) {
+            foreach (array_reverse($number < 100 ? self::NODE_NUMBERS : self::NUMBERS, true) as $min => $name) {
                 if ($number >= $min) {
                     return $name;
                 }
@@ -151,7 +154,7 @@ class JsonFormat extends AbstractFormat
             return 'debug';
         }
 
-        return $this->level((string) $value);
+        return is_string($value) ? $this->level($value) : 'info';
     }
 
     /**
@@ -161,14 +164,25 @@ class JsonFormat extends AbstractFormat
     {
         if (is_numeric($value)) {
             $seconds = (float) $value;
-            if ($seconds > 1e11) {
-                $seconds /= 1000; // milliseconds
+            // Thousandths of a second, or even smaller parts.
+            for ($i = 0; $i < 3 && $seconds > 1e11; $i++) {
+                $seconds /= 1000;
             }
 
-            return date('Y-m-d\TH:i:sP', (int) $seconds);
+            return abs($seconds) <= 1e11 ? date('Y-m-d\TH:i:sP', (int) $seconds) : '';
+        }
+
+        // Monolog 1 wrote {"date":"2026-02-20 10:00:00.000000","timezone":"UTC"}.
+        if (is_array($value)) {
+            $value = $value['date'] ?? '';
         }
 
         return is_string($value) ? $value : '';
+    }
+
+    private function text(mixed $value): string
+    {
+        return is_scalar($value) ? (string) $value : (string) json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     /**

@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.5.2 — 2027-01-01
+
+Fixes found by feeding Log Lens broken logs, odd addresses and files it may not write to. Nothing to change in your app.
+
+### Fixed: error pages
+- Logs with broken bytes no longer break the entry panel or the API. Access logs often have these, from port scanners.
+- JSON logs with values of an unexpected kind no longer break the page.
+- Made-up addresses such as `?search[]=a`, a huge page number or a date that does not exist no longer end in an error.
+- Emptying or deleting a file the website may not write to now says so.
+
+### Fixed: wrong or missing entries
+- The exception and stack trace are found when Laravel adds values from its Context feature, and when the message has several lines, as with SQL errors.
+- The newest files are always listed. With more than `max_files` files, new ones could be missing from the list.
+- Search finds words in any language, in capitals or not. Pattern search also looks at entries with broken bytes.
+- The timeline no longer loses entries when the clock changes at midnight, as in Egypt and Chile. One entry without a real time no longer hides the whole timeline, and the bars use the full height.
+- Node loggers (pino, bunyan): level 50 is an error, not debug. Times in tiny parts of a second and dates from Monolog 1 are read too.
+- The first entry of a file that starts with a byte order mark, entries from channels with a dot in the name, and files with two dots in the name are shown.
+- `[]` that Monolog adds for empty values is left out of the message.
+
+### Fixed: page
+- Live never adds the same entries twice on a slow connection, and says so when it stops working, for example after you were signed out.
+- Big files no longer say "Counting" forever when the count fails, and long searches in them are not cut off by PHP's time limit.
+- Real logs that look like another type, such as JSON, can be uploaded. Files that are not text are refused. The page shows PHP's own upload limit when that is lower than `upload_max_kb`.
+
+### Changed
+- Emptying or deleting a file also removes its saved counts, which hold messages from the log.
+- A visit limit (`throttle`) no longer counts as a login check, so the "open to everyone" warning shows.
+- Uploaded files get a name without dots, except the one before `log` or `txt`.
+- Saved counts of big files are made again once after this update.
+
 ## 1.5.1 — 2027-01-01
 
 ### Changed

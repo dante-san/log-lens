@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Gate;
 
 class LogLens
 {
-    public const VERSION = '1.5.1';
+    public const VERSION = '1.5.2';
 
     /**
      * @var (Closure(Request): bool)|null
@@ -59,8 +59,9 @@ class LogLens
                 return true;
             }
             $name = strtolower($middleware);
-            if ($name !== 'web' && $name !== 'api') {
-                // Anything beyond the plain groups (auth, can:, a custom class) counts as a check.
+            if ($name !== 'web' && $name !== 'api' && !str_starts_with($name, 'throttle')) {
+                // Anything beyond the plain groups (auth, can:, a custom class) counts as a check. A limit on
+                // how often the page may be opened does not.
                 return true;
             }
         }

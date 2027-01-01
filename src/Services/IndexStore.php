@@ -117,6 +117,19 @@ class IndexStore
         return $removed;
     }
 
+    /**
+     * Remove one saved index.
+     */
+    public function forget(string $key): void
+    {
+        $file = $this->file($key);
+        foreach ([$file, $file . '.lock'] as $path) {
+            if (is_file($path)) {
+                @unlink($path);
+            }
+        }
+    }
+
     private function file(string $key): string
     {
         return $this->path() . '/' . $key . '.idx';
@@ -140,6 +153,13 @@ class IndexStore
             if (++$i > self::KEEP_FILES || $time < $cutoff) {
                 @unlink($file);
                 @unlink($file . '.lock');
+            }
+        }
+
+        // Left behind when a request was cut off halfway.
+        foreach (array_merge(glob($this->path() . '/*.tmp') ?: [], glob($this->path() . '/*.lock') ?: []) as $file) {
+            if ((int) @filemtime($file) < $cutoff && !is_file(substr($file, 0, -5))) {
+                @unlink($file);
             }
         }
     }

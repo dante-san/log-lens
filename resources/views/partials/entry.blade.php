@@ -2,7 +2,7 @@
     $level = strtolower($entry['level']);
     $time = str_replace('T', ' ', substr($entry['timestamp'], 0, 19));
     try {
-        $relative = \Carbon\Carbon::parse($entry['timestamp'])->diffForHumans();
+        $relative = $entry['timestamp'] === '' ? '' : \Carbon\Carbon::parse($entry['timestamp'])->diffForHumans();
     } catch (\Throwable $e) {
         $relative = '';
     }
@@ -12,7 +12,7 @@
     $matchLine = $ui->matchLine($text, (string) $entry['context']);
     // Full mode shows a short look at the details and the first steps in the app's own code.
     $previewExtra = !empty($entry['extra'])
-        ? \Illuminate\Support\Str::limit((string) json_encode($entry['extra'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 400)
+        ? \Illuminate\Support\Str::limit((string) json_encode($entry['extra'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), 400)
         : '';
     $previewFrames = array_slice(array_values(array_filter($entry['frames'] ?? [], fn ($f) => empty($f['vendor']) && !empty($f['file']))), 0, 2);
 @endphp

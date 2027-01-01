@@ -20,20 +20,20 @@ class Filters
      */
     public static function fromRequest(Request $request): array
     {
-        $date = (string) $request->query('date', '');
-        $from = (string) $request->query('from', '');
-        $to = (string) $request->query('to', '');
+        $date = self::text($request, 'date');
+        $from = self::text($request, 'from');
+        $to = self::text($request, 'to');
 
         if ($date !== '' && $from === '' && $to === '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
             $from = $date . 'T00:00';
             $to = $date . 'T23:59';
         }
 
-        $group = (string) $request->query('group', '');
+        $group = self::text($request, 'group');
 
         return [
             'level' => self::cleanLevels($request->query('level')),
-            'search' => (string) $request->query('search', ''),
+            'search' => self::text($request, 'search'),
             'regex' => in_array($request->query('regex'), ['1', 'true'], true) ? '1' : '',
             'date' => $date,
             'from' => self::cleanTime($from),
@@ -41,6 +41,16 @@ class Filters
             'group' => preg_match('/^[a-f0-9]{12}$/', $group) ? $group : '',
             'hide' => self::cleanHashes($request->query('hide')),
         ];
+    }
+
+    /**
+     * One value from the address, as text. Anything else, such as ?search[]=a, counts as not given.
+     */
+    public static function text(Request $request, string $key): string
+    {
+        $value = $request->query($key);
+
+        return is_string($value) ? mb_scrub($value, 'UTF-8') : '';
     }
 
     /**
@@ -92,6 +102,12 @@ class Filters
 
     private static function cleanTime(string $value): string
     {
-        return preg_match('/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/', $value) ? $value : '';
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/', $value, $m)) {
+            return '';
+        }
+
+        $real = checkdate((int) $m[2], (int) $m[3], (int) $m[1]) && (int) ($m[4] ?? 0) < 24 && (int) ($m[5] ?? 0) < 60;
+
+        return $real ? $value : '';
     }
 }

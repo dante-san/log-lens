@@ -103,16 +103,13 @@ class LogFiles
                     'size' => (int) @filesize($path),
                     'modified' => (int) @filemtime($path),
                 ];
-
-                if (count($files) >= $limit) {
-                    break 2;
-                }
             }
         }
 
         usort($files, fn ($a, $b) => $b['modified'] <=> $a['modified']);
 
-        return $this->files = $files;
+        // The limit is applied last, so it always leaves out the oldest files.
+        return $this->files = array_slice($files, 0, $limit);
     }
 
     /**
@@ -146,11 +143,15 @@ class LogFiles
      */
     public function find($id): ?array
     {
-        if (!is_string($id) || $id === '' || str_contains($id, '..') || str_contains($id, "\0")) {
+        if (!is_string($id) || $id === '' || str_contains($id, "\0")) {
             return null;
         }
 
         $id = str_replace('\\', '/', $id);
+        if (in_array('..', explode('/', $id), true)) {
+            return null;
+        }
+
         $byName = [];
 
         foreach ($this->all() as $file) {

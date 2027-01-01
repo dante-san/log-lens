@@ -49,7 +49,7 @@ it('reads other JSON loggers with numeric levels and unix times', function () {
 
     expect($entries[1])->toMatchArray(['level' => 'WARNING', 'message' => 'Slow query'])
         ->and($entries[1]['timestamp'])->toStartWith('2026-03-01T')
-        ->and($entries[0]['level'])->toBe('DEBUG'); // 50 is below every Monolog level
+        ->and($entries[0]['level'])->toBe('ERROR'); // 50 is "error" in pino and bunyan, the JSON loggers of Node
 });
 
 it('reads Nginx and Apache access logs, with levels from the status code', function () {

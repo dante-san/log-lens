@@ -4,6 +4,7 @@ namespace Laxmidhar\LogLens\Console;
 
 use Illuminate\Console\Command;
 use Laxmidhar\LogLens\Services\LogFiles;
+use Laxmidhar\LogLens\Services\LogParser;
 
 class ClearCommand extends Command
 {
@@ -14,7 +15,7 @@ class ClearCommand extends Command
 
     protected $description = 'Empty one log file, or all of them';
 
-    public function handle(LogFiles $files): int
+    public function handle(LogFiles $files, LogParser $parser): int
     {
         if ($this->option('all')) {
             $targets = $files->all();
@@ -47,11 +48,17 @@ class ClearCommand extends Command
             return self::SUCCESS;
         }
 
+        $failed = false;
         foreach ($targets as $file) {
             $ok = @file_put_contents($file['path'], '') !== false;
+            if ($ok) {
+                $parser->forget($file['path']);
+            } else {
+                $failed = true;
+            }
             $this->components->twoColumnDetail($file['id'], $ok ? '<fg=green>emptied</>' : '<fg=red>could not be written</>');
         }
 
-        return self::SUCCESS;
+        return $failed ? self::FAILURE : self::SUCCESS;
     }
 }
